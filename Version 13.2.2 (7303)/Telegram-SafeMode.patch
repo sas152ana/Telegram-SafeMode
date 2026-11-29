@@ -408,580 +408,6 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              }
              uploadRequestsPerConnection[requestConnectionNum]--;
              if (BuildVars.LOGS_ENABLED) {
---- Telegram-Orig/TMessagesProj/src/main/java/org/telegram/messenger/GitHubUpdateController.java	1970-01-01 03:00:00.000000000 +0300
-+++ Telegram-SafeMode/TMessagesProj/src/main/java/org/telegram/messenger/GitHubUpdateController.java	2026-11-14 10:21:01.490425300 +0300
-@@ -0,0 +1,570 @@
-+package org.telegram.messenger;
-+
-+import android.app.Activity;
-+import android.content.Context;
-+import android.content.Intent;
-+import android.net.Uri;
-+import android.os.Build;
-+import android.provider.Settings;
-+import android.text.TextUtils;
-+import android.widget.Toast;
-+
-+import androidx.core.content.FileProvider;
-+
-+import org.json.JSONArray;
-+import org.json.JSONObject;
-+import org.telegram.ui.ActionBar.AlertDialog;
-+import org.telegram.ui.ActionBar.BaseFragment;
-+import org.telegram.ui.Components.BulletinFactory;
-+import org.telegram.ui.LaunchActivity;
-+
-+import java.io.BufferedReader;
-+import java.io.File;
-+import java.io.FileOutputStream;
-+import java.io.InputStream;
-+import java.io.InputStreamReader;
-+import java.net.HttpURLConnection;
-+import java.net.URL;
-+
-+public class GitHubUpdateController {
-+
-+    private static volatile GitHubUpdateController Instance;
-+
-+    public static GitHubUpdateController getInstance() {
-+        GitHubUpdateController localInstance = Instance;
-+        if (localInstance == null) {
-+            synchronized (GitHubUpdateController.class) {
-+                localInstance = Instance;
-+                if (localInstance == null) {
-+                    Instance = localInstance = new GitHubUpdateController();
-+                }
-+            }
-+        }
-+        return localInstance;
-+    }
-+
-+    private GitHubUpdateController() {}
-+
-+    // Конфигурация GitHub репозитория по умолчанию
-+    public static final String GITHUB_OWNER = "sas152ana";
-+    public static final String GITHUB_REPO = "Telegram-SafeMode";
-+
-+    private boolean isChecking = false;
-+    private boolean isDownloading = false;
-+    private File pendingApkFile = null;
-+
-+    public static class UpdateInfo {
-+        public String tagName;
-+        public String title;
-+        public String changelog;
-+        public String apkUrl;
-+        public String apkName;
-+        public long apkSize;
-+    }
-+
-+    /**
-+     * Фоновая проверка обновлений (вызывается авто-таймером или сервисом).
-+     * Строго соблюдает Stealth Guard: в безопасном режиме не показывает диалоги,
-+     * если выключен тумблер updates_notify_in_safe.
-+     */
-+    public void checkUpdatesBackground() {
-+        int currentAccount = UserConfig.selectedAccount;
-+        SecretModeController smc = SecretModeController.getInstance(currentAccount);
-+
-+        if (!smc.isAutoCheckUpdatesEnabled()) {
-+            return;
-+        }
-+
-+        // Stealth Guard: если безопасный режим и уведомления не разрешены — не беспокоим пользователя
-+        if (!smc.isSecretModeActive && !smc.isUpdatesNotifyInSafe()) {
-+            if (BuildVars.LOGS_ENABLED) {
-+                FileLog.d("GitHubUpdateController: Stealth Guard active -> update alert suppressed in Safe Mode.");
-+            }
-+            return;
-+        }
-+
-+        fetchLatestRelease((info, error) -> {
-+            if (info != null && isNewVersion(info.tagName + " " + info.title, BuildVars.BUILD_VERSION_STRING)) {
-+                BaseFragment lastFragment = LaunchActivity.getLastFragment();
-+                if (lastFragment != null && lastFragment.getParentActivity() != null) {
-+                    showUpdateDialog(lastFragment.getParentActivity(), lastFragment, info);
-+                }
-+            }
-+        });
-+    }
-+
-+    /**
-+     * Ручная проверка из экрана SafeModeSettingsActivity.
-+     */
-+    public void checkUpdatesManual(Context context, BaseFragment fragment) {
-+        if (isChecking || context == null) {
-+            return;
-+        }
-+        isChecking = true;
-+
-+        AlertDialog progressDialog = new AlertDialog(context, AlertDialog.ALERT_TYPE_SPINNER);
-+        progressDialog.setMessage(LocaleController.getString("SafeModeCheckUpdatesChecking", R.string.SafeModeCheckUpdatesChecking));
-+        progressDialog.setCanceledOnTouchOutside(false);
-+        progressDialog.show();
-+
-+        fetchLatestRelease((info, error) -> {
-+            isChecking = false;
-+            try {
-+                progressDialog.dismiss();
-+            } catch (Exception ignore) {}
-+
-+            if (info != null) {
-+                if (isNewVersion(info.tagName + " " + info.title, BuildVars.BUILD_VERSION_STRING)) {
-+                    showUpdateDialog(context, fragment, info);
-+                } else {
-+                    String currentVer = "v" + BuildVars.BUILD_VERSION_STRING;
-+                    String msg = LocaleController.formatString("SafeModeUpdateNoNew", R.string.SafeModeUpdateNoNew, currentVer);
-+                    if (fragment != null) {
-+                        BulletinFactory.of(fragment).createSimpleBulletin(R.raw.contact_check, msg).show();
-+                    } else {
-+                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show();
-+                    }
-+                }
-+            } else {
-+                String errMsg = error != null ? error : "Unknown error";
-+                String msg = LocaleController.formatString("SafeModeUpdateCheckError", R.string.SafeModeUpdateCheckError, errMsg);
-+                if (fragment != null) {
-+                    BulletinFactory.of(fragment).createErrorBulletin(msg).show();
-+                } else {
-+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show();
-+                }
-+            }
-+        });
-+    }
-+
-+    /**
-+     * Запрос к GitHub Releases API.
-+     */
-+    public interface ReleaseCallback {
-+        void onResult(UpdateInfo info, String error);
-+    }
-+
-+    private void fetchLatestRelease(ReleaseCallback callback) {
-+        Utilities.globalQueue.postRunnable(() -> {
-+            HttpURLConnection conn = null;
-+            try {
-+                String urlStr = "https://api.github.com/repos/" + GITHUB_OWNER + "/" + GITHUB_REPO + "/releases/latest";
-+                URL url = new URL(urlStr);
-+                conn = (HttpURLConnection) url.openConnection();
-+                conn.setRequestMethod("GET");
-+                conn.setConnectTimeout(8000);
-+                conn.setReadTimeout(10000);
-+                conn.setRequestProperty("Accept", "application/vnd.github.v3+json");
-+                // GitHub API требует наличие User-Agent
-+                conn.setRequestProperty("User-Agent", "Telegram-SafeMode/" + BuildVars.BUILD_VERSION_STRING);
-+
-+                int code = conn.getResponseCode();
-+                if (code == 200) {
-+                    BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream()));
-+                    StringBuilder sb = new StringBuilder();
-+                    String line;
-+                    while ((line = reader.readLine()) != null) {
-+                        sb.append(line).append("\n");
-+                    }
-+                    reader.close();
-+
-+                    JSONObject json = new JSONObject(sb.toString());
-+                    UpdateInfo info = new UpdateInfo();
-+                    info.tagName = json.optString("tag_name", "");
-+                    info.title = json.optString("name", info.tagName);
-+                    info.changelog = json.optString("body", "");
-+
-+                    JSONArray assets = json.optJSONArray("assets");
-+                    if (assets != null) {
-+                        for (int i = 0; i < assets.length(); i++) {
-+                            JSONObject asset = assets.getJSONObject(i);
-+                            String name = asset.optString("name", "");
-+                            if (name.toLowerCase().endsWith(".apk")) {
-+                                info.apkName = name;
-+                                info.apkUrl = asset.optString("browser_download_url", "");
-+                                info.apkSize = asset.optLong("size", 0);
-+                                break;
-+                            }
-+                        }
-+                    }
-+
-+                    AndroidUtilities.runOnUIThread(() -> callback.onResult(info, null));
-+                } else {
-+                    String err = "HTTP " + code;
-+                    AndroidUtilities.runOnUIThread(() -> callback.onResult(null, err));
-+                }
-+            } catch (Exception e) {
-+                FileLog.e(e);
-+                String err = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
-+                AndroidUtilities.runOnUIThread(() -> callback.onResult(null, err));
-+            } finally {
-+                if (conn != null) {
-+                    try {
-+                        conn.disconnect();
-+                    } catch (Exception ignore) {}
-+                }
-+            }
-+        });
-+    }
-+
-+    /**
-+     * Сравнение версий с поддержкой любых префиксов (Release_13.0.3, v13.0.3)
-+     * и номеров сборок в скобках: (7237) > (7183).
-+     */
-+    public static boolean isNewVersion(String releaseString, String currentVersion) {
-+        if (TextUtils.isEmpty(releaseString) || TextUtils.isEmpty(currentVersion)) {
-+            return false;
-+        }
-+        try {
-+            int[] rParts = parseVersionNumbers(releaseString);
-+            int[] cParts = parseVersionNumbers(currentVersion);
-+
-+            int len = Math.max(rParts.length, cParts.length);
-+            for (int i = 0; i < len; i++) {
-+                int r = i < rParts.length ? rParts[i] : 0;
-+                int c = i < cParts.length ? cParts[i] : 0;
-+                if (r > c) return true;
-+                if (r < c) return false;
-+            }
-+
-+            // Если основные версии совпали (например, 13.1.1 == 13.1.1), сравниваем сборку в скобках: (7237) > (7183)
-+            int rBuild = parseBuildNumber(releaseString);
-+            int cBuild = parseBuildNumber(currentVersion);
-+            if (rBuild > 0 && cBuild > 0) {
-+                return rBuild > cBuild;
-+            }
-+        } catch (Exception e) {
-+            FileLog.e(e);
-+        }
-+        return false;
-+    }
-+
-+    private static int[] parseVersionNumbers(String str) {
-+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)(?:\\.(\\d+))+").matcher(str);
-+        if (m.find()) {
-+            String[] parts = m.group(0).split("\\.");
-+            int[] res = new int[parts.length];
-+            for (int i = 0; i < parts.length; i++) {
-+                res[i] = Utilities.parseInt(parts[i]);
-+            }
-+            return res;
-+        }
-+        return new int[0];
-+    }
-+
-+    private static int parseBuildNumber(String str) {
-+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\((\\d+)\\)").matcher(str);
-+        if (m.find()) {
-+            return Utilities.parseInt(m.group(1));
-+        }
-+        return 0;
-+    }
-+
-+    /**
-+     * Возвращает директорию для обновлений приложения.
-+     */
-+    public static File getUpdatesDir(Context context) {
-+        File dir = context.getExternalFilesDir(null);
-+        if (dir != null) {
-+            dir = new File(dir, "updates");
-+        }
-+        if (dir == null || (!dir.exists() && !dir.mkdirs())) {
-+            dir = new File(context.getFilesDir(), "updates");
-+        }
-+        if (!dir.exists()) {
-+            dir.mkdirs();
-+        }
-+        return dir;
-+    }
-+
-+    /**
-+     * Проверяет, был ли APK уже скачан ранее и не повреждён ли он.
-+     */
-+    public static File getDownloadedApkFile(Context context, UpdateInfo info) {
-+        if (context == null || info == null || TextUtils.isEmpty(info.apkName)) {
-+            return null;
-+        }
-+        File updatesDir = getUpdatesDir(context);
-+        File targetFile = new File(updatesDir, info.apkName);
-+        if (targetFile.exists() && targetFile.length() > 0) {
-+            // Проверка по размеру
-+            if (info.apkSize > 0 && targetFile.length() != info.apkSize) {
-+                return null;
-+            }
-+            // Проверка целостности APK парсером системы
-+            try {
-+                android.content.pm.PackageInfo packageInfo = context.getPackageManager().getPackageArchiveInfo(targetFile.getAbsolutePath(), 0);
-+                if (packageInfo != null) {
-+                    return targetFile;
-+                }
-+            } catch (Exception ignore) {}
-+        }
-+        return null;
-+    }
-+
-+    /**
-+     * Диалог подтверждения обновления.
-+     */
-+    private void showUpdateDialog(Context context, BaseFragment fragment, UpdateInfo info) {
-+        if (context == null || info == null) {
-+            return;
-+        }
-+
-+        File readyApk = getDownloadedApkFile(context, info);
-+
-+        AlertDialog.Builder builder = new AlertDialog.Builder(context);
-+        String displayVersion = !TextUtils.isEmpty(info.title) ? info.title : info.tagName;
-+        builder.setTitle(LocaleController.formatString("SafeModeUpdateDialogTitle", R.string.SafeModeUpdateDialogTitle, displayVersion));
-+
-+        String changelog = TextUtils.isEmpty(info.changelog) ? "" : info.changelog;
-+        builder.setMessage(changelog);
-+
-+        String positiveText = readyApk != null
-+                ? LocaleController.getString("SafeModeUpdateInstallBtn", R.string.SafeModeUpdateInstallBtn)
-+                : LocaleController.getString("SafeModeUpdateBtn", R.string.SafeModeUpdateBtn);
-+
-+        builder.setPositiveButton(positiveText, (dialog, which) -> {
-+            if (readyApk != null) {
-+                installApk(context, readyApk);
-+                return;
-+            }
-+            if (TextUtils.isEmpty(info.apkUrl)) {
-+                Toast.makeText(context, "APK not found in release assets", Toast.LENGTH_SHORT).show();
-+                return;
-+            }
-+            startDownloadApk(context, fragment, info);
-+        });
-+
-+        builder.setNegativeButton(LocaleController.getString("SafeModeLater", R.string.SafeModeLater), null);
-+        builder.show();
-+    }
-+
-+    /**
-+     * Скачивание APK с прогресс-баром и защитой от повторной загрузки.
-+     */
-+    private void startDownloadApk(Context context, BaseFragment fragment, UpdateInfo info) {
-+        if (isDownloading) {
-+            return;
-+        }
-+
-+        // Если файл уже скачан — сразу ставим
-+        File readyApk = getDownloadedApkFile(context, info);
-+        if (readyApk != null) {
-+            installApk(context, readyApk);
-+            return;
-+        }
-+
-+        isDownloading = true;
-+
-+        AlertDialog progressDialog = new AlertDialog(context, AlertDialog.ALERT_TYPE_MESSAGE);
-+        progressDialog.setTitle(LocaleController.getString("SafeModeUpdateDownloading", R.string.SafeModeUpdateDownloading));
-+        progressDialog.setMessage(LocaleController.formatString("SafeModeUpdateDownloadProgress", R.string.SafeModeUpdateDownloadProgress, "0 MB", AndroidUtilities.formatFileSize(info.apkSize), 0));
-+        progressDialog.setCanceledOnTouchOutside(false);
-+        progressDialog.setCancelable(false);
-+        progressDialog.show();
-+
-+        Utilities.globalQueue.postRunnable(() -> {
-+            HttpURLConnection conn = null;
-+            InputStream in = null;
-+            FileOutputStream out = null;
-+            try {
-+                File updatesDir = getUpdatesDir(ApplicationLoader.applicationContext);
-+                String filename = TextUtils.isEmpty(info.apkName) ? "update.apk" : info.apkName;
-+
-+                // Удаляем старые версии APK, чтобы не забивать память телефона по 70 МБ
-+                File[] oldFiles = updatesDir.listFiles();
-+                if (oldFiles != null) {
-+                    for (File oldFile : oldFiles) {
-+                        if (oldFile != null && oldFile.exists()) {
-+                            oldFile.delete();
-+                        }
-+                    }
-+                }
-+
-+                File targetFile = new File(updatesDir, filename);
-+
-+                URL url = new URL(info.apkUrl);
-+                conn = (HttpURLConnection) url.openConnection();
-+                conn.setConnectTimeout(15000);
-+                conn.setReadTimeout(30000);
-+                conn.setInstanceFollowRedirects(true);
-+                conn.setRequestProperty("User-Agent", "Telegram-SafeMode/" + BuildVars.BUILD_VERSION_STRING);
-+
-+                int responseCode = conn.getResponseCode();
-+                // Обработка 301/302 редиректов с GitHub на AWS S3
-+                if (responseCode == HttpURLConnection.HTTP_MOVED_TEMP || responseCode == HttpURLConnection.HTTP_MOVED_PERM || responseCode == 307 || responseCode == 308) {
-+                    String newUrl = conn.getHeaderField("Location");
-+                    conn.disconnect();
-+                    url = new URL(newUrl);
-+                    conn = (HttpURLConnection) url.openConnection();
-+                    conn.setConnectTimeout(15000);
-+                    conn.setReadTimeout(30000);
-+                    conn.setRequestProperty("User-Agent", "Telegram-SafeMode/" + BuildVars.BUILD_VERSION_STRING);
-+                }
-+
-+                long totalBytes = conn.getContentLength();
-+                if (totalBytes <= 0) {
-+                    totalBytes = info.apkSize;
-+                }
-+
-+                in = conn.getInputStream();
-+                out = new FileOutputStream(targetFile);
-+
-+                byte[] buffer = new byte[8192];
-+                long downloadedBytes = 0;
-+                long lastProgressTime = 0;
-+                int read;
-+
-+                while ((read = in.read(buffer)) != -1) {
-+                    out.write(buffer, 0, read);
-+                    downloadedBytes += read;
-+
-+                    long now = System.currentTimeMillis();
-+                    if (now - lastProgressTime > 250) {
-+                        lastProgressTime = now;
-+                        long curDownloaded = downloadedBytes;
-+                        long curTotal = totalBytes;
-+                        int percent = curTotal > 0 ? (int) ((curDownloaded * 100) / curTotal) : 0;
-+
-+                        AndroidUtilities.runOnUIThread(() -> {
-+                            try {
-+                                progressDialog.setMessage(LocaleController.formatString(
-+                                        "SafeModeUpdateDownloadProgress",
-+                                        R.string.SafeModeUpdateDownloadProgress,
-+                                        AndroidUtilities.formatFileSize(curDownloaded),
-+                                        AndroidUtilities.formatFileSize(curTotal),
-+                                        percent
-+                                ));
-+                            } catch (Exception ignore) {}
-+                        });
-+                    }
-+                }
-+
-+                out.flush();
-+
-+                AndroidUtilities.runOnUIThread(() -> {
-+                    isDownloading = false;
-+                    try {
-+                        progressDialog.dismiss();
-+                    } catch (Exception ignore) {}
-+
-+                    installApk(context, targetFile);
-+                });
-+
-+            } catch (Exception e) {
-+                FileLog.e(e);
-+                AndroidUtilities.runOnUIThread(() -> {
-+                    isDownloading = false;
-+                    try {
-+                        progressDialog.dismiss();
-+                    } catch (Exception ignore) {}
-+                    Toast.makeText(context, LocaleController.getString("SafeModeUpdateCheckError", R.string.SafeModeUpdateCheckError), Toast.LENGTH_SHORT).show();
-+                });
-+            } finally {
-+                try {
-+                    if (in != null) in.close();
-+                } catch (Exception ignore) {}
-+                try {
-+                    if (out != null) out.close();
-+                } catch (Exception ignore) {}
-+                if (conn != null) {
-+                    try {
-+                        conn.disconnect();
-+                    } catch (Exception ignore) {}
-+                }
-+            }
-+        });
-+    }
-+
-+    /**
-+     * Проверка разрешений и запуск установки APK.
-+     */
-+    public void installApk(Context context, File apkFile) {
-+        if (context == null || apkFile == null || !apkFile.exists()) {
-+            return;
-+        }
-+
-+        // Android 8.0+ (API 26+) требует разрешение REQUEST_INSTALL_PACKAGES
-+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-+            boolean canInstall = context.getPackageManager().canRequestPackageInstalls();
-+            if (!canInstall) {
-+                pendingApkFile = apkFile;
-+                showPermissionDialog(context);
-+                return;
-+            }
-+        }
-+
-+        launchInstallIntent(context, apkFile);
-+    }
-+
-+    /**
-+     * Диалог запроса разрешения на установку из неизвестных источников.
-+     */
-+    private void showPermissionDialog(Context context) {
-+        AlertDialog.Builder builder = new AlertDialog.Builder(context);
-+        builder.setTitle(LocaleController.getString("SafeModeUpdatePermissionTitle", R.string.SafeModeUpdatePermissionTitle));
-+        builder.setMessage(LocaleController.getString("SafeModeUpdatePermissionText", R.string.SafeModeUpdatePermissionText));
-+
-+        builder.setPositiveButton(LocaleController.getString("SafeModeUpdateOpenSettings", R.string.SafeModeUpdateOpenSettings), (dialog, which) -> {
-+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-+                try {
-+                    Intent intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES);
-+                    intent.setData(Uri.parse("package:" + context.getPackageName()));
-+                    if (!(context instanceof Activity)) {
-+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-+                    }
-+                    context.startActivity(intent);
-+                } catch (Exception e) {
-+                    FileLog.e(e);
-+                    try {
-+                        context.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES));
-+                    } catch (Exception ignore) {}
-+                }
-+            }
-+        });
-+
-+        builder.setNegativeButton(LocaleController.getString("Cancel", R.string.Cancel), (dialog, which) -> {
-+            pendingApkFile = null;
-+        });
-+
-+        builder.show();
-+    }
-+
-+    /**
-+     * Проверка отложенной установки при возвращении в LaunchActivity.
-+     */
-+    public void checkPendingInstall(Activity activity) {
-+        if (activity == null || pendingApkFile == null) {
-+            return;
-+        }
-+
-+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-+            if (activity.getPackageManager().canRequestPackageInstalls()) {
-+                File file = pendingApkFile;
-+                pendingApkFile = null;
-+                launchInstallIntent(activity, file);
-+            }
-+        }
-+    }
-+
-+    /**
-+     * Запуск системного PackageInstaller через FileProvider.
-+     */
-+    private void launchInstallIntent(Context context, File apkFile) {
-+        try {
-+            Intent intent = new Intent(Intent.ACTION_VIEW);
-+            Uri apkUri = FileProvider.getUriForFile(
-+                    context,
-+                    ApplicationLoader.getApplicationId() + ".provider",
-+                    apkFile
-+            );
-+
-+            intent.setDataAndType(apkUri, "application/vnd.android.package-archive");
-+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-+            context.startActivity(intent);
-+        } catch (Exception e) {
-+            FileLog.e("Failed to launch APK installation intent", e);
-+            Toast.makeText(context, "Failed to launch package installer: " + e.getMessage(), Toast.LENGTH_LONG).show();
-+        }
-+    }
-+}
-\ No newline at end of file
 --- Telegram-Orig/TMessagesProj/src/main/java/org/telegram/messenger/MediaController.java	2026-11-14 10:03:26.523515600 +0300
 +++ Telegram-SafeMode/TMessagesProj/src/main/java/org/telegram/messenger/MediaController.java	2026-11-14 10:20:59.178819700 +0300
 @@ -1080,10 +1080,19 @@
@@ -5873,515 +5299,6 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
          return val;
      }
  
---- Telegram-Orig/TMessagesProj/src/main/java/org/telegram/messenger/WsProxyController.java	1970-01-01 03:00:00.000000000 +0300
-+++ Telegram-SafeMode/TMessagesProj/src/main/java/org/telegram/messenger/WsProxyController.java	2026-11-29 18:07:47.451577500 +0300
-@@ -0,0 +1,505 @@
-+package org.telegram.messenger;
-+
-+import android.content.Context;
-+import android.content.SharedPreferences;
-+import android.os.SystemClock;
-+import android.text.TextUtils;
-+
-+import com.sun.jna.Library;
-+import com.sun.jna.Native;
-+import com.sun.jna.Pointer;
-+
-+import org.telegram.utils.proxy.ProxySettings;
-+import org.telegram.tgnet.ConnectionsManager;
-+
-+import java.io.BufferedReader;
-+import java.io.InputStreamReader;
-+import java.net.HttpURLConnection;
-+import java.net.InetSocketAddress;
-+import java.net.ServerSocket;
-+import java.net.URL;
-+import java.util.ArrayList;
-+import java.util.Collections;
-+import java.util.List;
-+
-+public class WsProxyController {
-+
-+    public interface ProxyLibrary extends Library {
-+        int StartProxy(String host, int port, String dcIps, String secret, int verbose);
-+        int StopProxy();
-+        void SetPoolSize(int size);
-+        void SetCfProxyCacheDir(String cacheDir);
-+        void SetCfProxyConfig(int enabled, int priority, String userDomain);
-+        void SetSecret(String secret);
-+        Pointer GetSecretWithPrefix();
-+        Pointer GetStats();
-+        void FreeString(Pointer p);
-+    }
-+
-+    private static ProxyLibrary getLibrary() {
-+        return Native.load("tgwsproxy", ProxyLibrary.class);
-+    }
-+
-+    private static volatile WsProxyController[] Instance = new WsProxyController[UserConfig.MAX_ACCOUNT_COUNT];
-+
-+    private final int currentAccount;
-+    private static volatile boolean isRunning = false;
-+    private static volatile boolean isStarting = false;
-+
-+    private final List<String> logsBuffer = Collections.synchronizedList(new ArrayList<>());
-+    private Process logcatProcess;
-+    private Thread logcatThread;
-+
-+    private static final long BLOCK_CHECK_DELAY_MS = 6000;
-+    private long connectingStartTime = 0;
-+    private boolean watchdogScheduled = false;
-+
-+    public static WsProxyController getInstance(int num) {
-+        WsProxyController localInstance = Instance[num];
-+        if (localInstance == null) {
-+            synchronized (WsProxyController.class) {
-+                localInstance = Instance[num];
-+                if (localInstance == null) {
-+                    Instance[num] = localInstance = new WsProxyController(num);
-+                }
-+            }
-+        }
-+        return localInstance;
-+    }
-+
-+    private WsProxyController(int account) {
-+        this.currentAccount = account;
-+    }
-+
-+    public boolean isRunning() {
-+        return isRunning;
-+    }
-+
-+    public synchronized boolean start() {
-+        SecretModeController smc = SecretModeController.getInstance(currentAccount);
-+        if (smc.isBuiltinProxyUserDisabled()) {
-+            if (BuildVars.LOGS_ENABLED) {
-+                FileLog.d("WsProxy: start aborted because proxy is disabled by user.");
-+            }
-+            return false;
-+        }
-+        if (isRunning || isStarting) {
-+            return true;
-+        }
-+        isStarting = true;
-+
-+        final int port = smc.getBuiltinProxyPort();
-+        final String bindIp = "127.0.0.1";
-+        final String secret = smc.getBuiltinProxySecret();
-+        final int poolSize = smc.getBuiltinProxyPoolSize();
-+        final boolean cfEnabled = smc.isBuiltinProxyCfEnabled();
-+        final String cfDomain = smc.getBuiltinProxyCustomDomain();
-+
-+        Utilities.globalQueue.postRunnable(() -> {
-+            try {
-+                Context context = ApplicationLoader.applicationContext;
-+                ProxyLibrary lib = getLibrary();
-+
-+                // Safemode: Clamp pool size between 2 and 16 (default 4)
-+                lib.SetPoolSize(poolSize > 0 ? poolSize : 4);
-+
-+                // Safemode: Pass app storage path for cfproxy.rs domain cache
-+                String cacheDir = context.getFilesDir().getAbsolutePath();
-+                lib.SetCfProxyCacheDir(cacheDir);
-+
-+                // Safemode: CF config - pass empty domain for auto-balancer with 20+ built-in domains
-+                String domainParam = (cfEnabled && cfDomain != null) ? cfDomain.trim() : "";
-+                lib.SetCfProxyConfig(cfEnabled ? 1 : 0, 1, domainParam);
-+
-+                // Safemode: Pass empty string for dcIps to enable full automatic CF balancing (ProxyController.kt parity)
-+                String defaultDcIps = "";
-+                try {
-+                    Thread.sleep(150);
-+                } catch (Throwable ignore) {}
-+                int res = lib.StartProxy(bindIp, port, defaultDcIps, secret, 1);
-+                if (res == 0 || res == -1) { // 0 = запущен, -1 = уже работает
-+                    isRunning = true;
-+                    isStarting = false;
-+                    startLogcatReader();
-+
-+                    AndroidUtilities.runOnUIThread(() -> {
-+                        syncBuiltinProxyInfo(bindIp, port, "dd" + secret);
-+                        applyCurrentProxySettings(currentAccount);
-+                        NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.proxySettingsChanged);
-+                    });
-+                } else {
-+                    FileLog.e("WsProxy: StartProxy failed with code " + res);
-+                    isStarting = false;
-+                    AndroidUtilities.runOnUIThread(() -> {
-+                        NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.proxySettingsChanged);
-+                    });
-+                }
-+            } catch (Throwable e) {
-+                FileLog.e("WsProxy: Failed to start native proxy", e);
-+                isStarting = false;
-+                AndroidUtilities.runOnUIThread(() -> {
-+                    NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.proxySettingsChanged);
-+                    if (ApplicationLoader.applicationContext != null) {
-+                        android.widget.Toast.makeText(ApplicationLoader.applicationContext, "libtgwsproxy.so не найдена для архитектуры этого устройства/эмулятора", android.widget.Toast.LENGTH_LONG).show();
-+                    }
-+                });
-+            }
-+        });
-+        return true;
-+    }
-+
-+    // Safemode: Centralized network routing logic for built-in and external proxies
-+    public static void applyCurrentProxySettings(int account) {
-+        SecretModeController smc = SecretModeController.getInstance(account);
-+        WsProxyController ws = getInstance(account);
-+        SharedPreferences preferences = MessagesController.getGlobalMainSettings();
-+        boolean uiProxyEnabled = preferences.getBoolean("proxy_enabled", false);
-+
-+        if (smc.isBuiltinProxyActive()) {
-+            // Priority 1: Built-in proxy is active -> route via 127.0.0.1
-+            int port = smc.getBuiltinProxyPort();
-+            String secret = smc.getBuiltinProxySecret();
-+            ProxySettings builtinSettings = ProxySettings.builder()
-+                    .setType(ProxySettings.Type.MTPROTO)
-+                    .setAddress("127.0.0.1")
-+                    .setPort(port)
-+                    .setSecret("dd" + secret)
-+                    .build();
-+            ConnectionsManager.setProxySettings(true, builtinSettings);
-+            ConnectionsManager.getInstance(account).resumeNetworkMaybe();
-+        } else if (uiProxyEnabled && SharedConfig.currentProxy != null && SharedConfig.currentProxy.settings != null) {
-+            // Priority 2: Built-in proxy is disabled, but external proxy toggle is enabled
-+            String addr = SharedConfig.currentProxy.settings.getAddress();
-+            if (!"127.0.0.1".equals(addr)) {
-+                ConnectionsManager.setProxySettings(true, SharedConfig.currentProxy.settings);
-+                ConnectionsManager.getInstance(account).resumeNetworkMaybe();
-+            } else {
-+                // If currentProxy was pointing to 127.0.0.1, find first non-local proxy if any
-+                SharedConfig.ProxyInfo external = null;
-+                for (int a = 0; a < SharedConfig.proxyList.size(); a++) {
-+                    SharedConfig.ProxyInfo p = SharedConfig.proxyList.get(a);
-+                    if (p != null && p.settings != null && !"127.0.0.1".equals(p.settings.getAddress())) {
-+                        external = p;
-+                        break;
-+                    }
-+                }
-+                if (external != null) {
-+                    SharedConfig.currentProxy = external;
-+                    ConnectionsManager.setProxySettings(true, external.settings);
-+                    ConnectionsManager.getInstance(account).resumeNetworkMaybe();
-+                } else {
-+                    ConnectionsManager.setProxySettings(false, null);
-+                    ConnectionsManager.getInstance(account).resumeNetworkMaybe();
-+                }
-+            }
-+        } else {
-+            // Priority 3: Both are disabled -> direct connection
-+            ConnectionsManager.setProxySettings(false, null);
-+            ConnectionsManager.getInstance(account).resumeNetworkMaybe();
-+        }
-+    }
-+
-+    // Safemode: Ensure single 127.0.0.1 entry exists in proxy list and update its port/secret dynamically without duplicates
-+    public void syncBuiltinProxyInfo(String ip, int port, String secret) {
-+        SharedConfig.loadProxyList();
-+        SharedConfig.ProxyInfo found = null;
-+
-+        for (int a = SharedConfig.proxyList.size() - 1; a >= 0; a--) {
-+            SharedConfig.ProxyInfo info = SharedConfig.proxyList.get(a);
-+            if (info != null && info.settings != null && "127.0.0.1".equals(info.settings.getAddress())) {
-+                if (found == null) {
-+                    found = info;
-+                } else {
-+                    SharedConfig.proxyList.remove(a);
-+                }
-+            }
-+        }
-+
-+        ProxySettings proxySettings = ProxySettings.builder()
-+                .setType(ProxySettings.Type.MTPROTO)
-+                .setAddress(ip)
-+                .setPort(port)
-+                .setSecret(secret)
-+                .build();
-+
-+        if (found == null) {
-+            found = new SharedConfig.ProxyInfo(proxySettings);
-+            SharedConfig.addProxy(found);
-+        } else {
-+            found.settings = proxySettings;
-+            SharedConfig.saveProxyList();
-+        }
-+
-+        SecretModeController smc = SecretModeController.getInstance(currentAccount);
-+        if (smc.isBuiltinProxyActive()) {
-+            SharedConfig.currentProxy = found;
-+        }
-+
-+        SharedPreferences preferences = MessagesController.getGlobalMainSettings();
-+        SharedPreferences.Editor editor = preferences.edit();
-+        found.settings.toSharedPreferences(editor);
-+        editor.apply();
-+
-+        // Apply settings according to priority
-+        applyCurrentProxySettings(currentAccount);
-+    }
-+
-+    public synchronized void stop() {
-+        if (!isRunning && !isStarting) {
-+            applyCurrentProxySettings(currentAccount);
-+            return;
-+        }
-+        isRunning = false;
-+        isStarting = false;
-+        stopLogcatReader();
-+
-+        // Immediately switch Telegram network so it doesn't try connecting to stopped local socket
-+        applyCurrentProxySettings(currentAccount);
-+
-+        Utilities.globalQueue.postRunnable(() -> {
-+            try {
-+                getLibrary().StopProxy();
-+            } catch (Throwable e) {
-+                FileLog.e("WsProxy: StopProxy failed", e);
-+            }
-+            AndroidUtilities.runOnUIThread(() -> {
-+                NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.proxySettingsChanged);
-+            });
-+        });
-+    }
-+
-+    public void restart() {
-+        Utilities.globalQueue.postRunnable(() -> {
-+            try {
-+                getLibrary().StopProxy();
-+            } catch (Throwable ignore) {}
-+            isRunning = false;
-+            isStarting = false;
-+            // Safemode: Small pause to allow native sockets to completely unbind before restarting with new secret
-+            AndroidUtilities.runOnUIThread(this::start, 150);
-+        });
-+    }
-+
-+    public void applyProxyToTelegram(String ip, int port, String secret) {
-+        SharedConfig.loadProxyList();
-+        for (int a = SharedConfig.proxyList.size() - 1; a >= 0; a--) {
-+            SharedConfig.ProxyInfo info = SharedConfig.proxyList.get(a);
-+            if (info != null && info.settings != null && "127.0.0.1".equals(info.settings.getAddress())) {
-+                SharedConfig.proxyList.remove(a);
-+            }
-+        }
-+
-+        ProxySettings proxySettings = ProxySettings.builder()
-+                .setType(ProxySettings.Type.MTPROTO)
-+                .setAddress(ip)
-+                .setPort(port)
-+                .setSecret(secret)
-+                .build();
-+        SharedConfig.ProxyInfo found = new SharedConfig.ProxyInfo(proxySettings);
-+        SharedConfig.addProxy(found);
-+        SharedConfig.currentProxy = found;
-+
-+        SharedPreferences preferences = MessagesController.getGlobalMainSettings();
-+        SharedPreferences.Editor editor = preferences.edit();
-+        editor.putBoolean("proxy_enabled", true);
-+        found.settings.toSharedPreferences(editor);
-+        editor.apply();
-+
-+        ConnectionsManager.setProxySettings(true, found.settings);
-+    }
-+
-+    public void removeProxyFromTelegram() {
-+        SharedPreferences preferences = MessagesController.getGlobalMainSettings();
-+        preferences.edit().putBoolean("proxy_enabled", false).apply();
-+        applyCurrentProxySettings(currentAccount);
-+    }
-+
-+    public void onConnectionStateChanged(int state) {
-+        SecretModeController smc = SecretModeController.getInstance(currentAccount);
-+        if (!smc.isBuiltinProxyAutoEnabled() || smc.isBuiltinProxyUserDisabled()) {
-+            connectingStartTime = 0;
-+            watchdogScheduled = false;
-+            AndroidUtilities.cancelRunOnUIThread(watchdogRunnable);
-+            return;
-+        }
-+
-+        if (state == ConnectionsManager.ConnectionStateConnected || state == ConnectionsManager.ConnectionStateUpdating) {
-+            connectingStartTime = 0;
-+            watchdogScheduled = false;
-+            AndroidUtilities.cancelRunOnUIThread(watchdogRunnable);
-+        } else if (state == ConnectionsManager.ConnectionStateConnecting || state == ConnectionsManager.ConnectionStateConnectingToProxy) {
-+            if (connectingStartTime == 0) {
-+                connectingStartTime = SystemClock.elapsedRealtime();
-+            }
-+            if (!watchdogScheduled) {
-+                watchdogScheduled = true;
-+                AndroidUtilities.runOnUIThread(watchdogRunnable, BLOCK_CHECK_DELAY_MS);
-+            }
-+        }
-+    }
-+
-+    private final Runnable watchdogRunnable = new Runnable() {
-+        @Override
-+        public void run() {
-+            onWatchdogTriggered();
-+        }
-+    };
-+
-+    private void onWatchdogTriggered() {
-+        watchdogScheduled = false;
-+        if (connectingStartTime == 0) {
-+            return;
-+        }
-+        SecretModeController smc = SecretModeController.getInstance(currentAccount);
-+        if (smc.isBuiltinProxyUserDisabled() || !smc.isBuiltinProxyAutoEnabled()) {
-+            return;
-+        }
-+        long duration = SystemClock.elapsedRealtime() - connectingStartTime;
-+        if (duration >= BLOCK_CHECK_DELAY_MS) {
-+            Utilities.globalQueue.postRunnable(() -> {
-+                if (checkGeneralInternetAccess()) {
-+                    if (smc.isBuiltinProxyUserDisabled() || !smc.isBuiltinProxyAutoEnabled()) {
-+                        return;
-+                    }
-+                    // Safemode: If proxy daemon is not running, start it
-+                    if (!isRunning && !isStarting) {
-+                        FileLog.d("WsProxy Watchdog: Internet alive, Telegram blocked -> starting built-in proxy");
-+                        AndroidUtilities.runOnUIThread(this::start);
-+                    } else if (isRunning && smc.isGhostProxyMode()) {
-+                        // Safemode: Silent Failover - external proxy failed, silently route tgnet to local 127.0.0.1
-+                        FileLog.d("WsProxy Watchdog: External connection stalled -> Ghost failover to 127.0.0.1");
-+                        AndroidUtilities.runOnUIThread(() -> {
-+                            int p = smc.getBuiltinProxyPort();
-+                            String s = smc.getBuiltinProxySecret();
-+                            ProxySettings ghostSettings = ProxySettings.builder()
-+                                    .setType(ProxySettings.Type.MTPROTO)
-+                                    .setAddress("127.0.0.1")
-+                                    .setPort(p)
-+                                    .setSecret("dd" + s)
-+                                    .build();
-+                            ConnectionsManager.setProxySettings(true, ghostSettings);
-+                        });
-+                    }
-+                } else {
-+                    FileLog.d("WsProxy Watchdog: Postponing (general internet is offline)");
-+                }
-+            });
-+        }
-+    }
-+
-+    private long lastStallCheckTime = 0;
-+
-+    public void checkStalledTransfer() {
-+        if (!isRunning) {
-+            return;
-+        }
-+        long now = SystemClock.elapsedRealtime();
-+        if (now - lastStallCheckTime > 1000) {
-+            lastStallCheckTime = now;
-+            ConnectionsManager cm = ConnectionsManager.getInstance(currentAccount);
-+            int dc = cm.getCurrentDatacenterId();
-+            for (int i = 0; i < 4; i++) {
-+                cm.discardConnection(dc, ConnectionsManager.ConnectionTypeUpload | (i << 16));
-+            }
-+            cm.discardConnection(dc, ConnectionsManager.ConnectionTypeUpload);
-+            cm.resumeNetworkMaybe();
-+        }
-+    }
-+
-+    private boolean checkGeneralInternetAccess() {
-+        try {
-+            URL url = new URL("https://connectivitycheck.gstatic.com/generate_204");
-+            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-+            conn.setConnectTimeout(3000);
-+            conn.setReadTimeout(3000);
-+            conn.setRequestMethod("GET");
-+            conn.setUseCaches(false);
-+            int code = conn.getResponseCode();
-+            conn.disconnect();
-+            return (code == 204 || code == 200);
-+        } catch (Throwable ignore) {
-+            try {
-+                URL url = new URL("https://1.1.1.1");
-+                HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-+                conn.setConnectTimeout(3000);
-+                conn.setReadTimeout(3000);
-+                int code = conn.getResponseCode();
-+                conn.disconnect();
-+                return code > 0;
-+            } catch (Throwable e) {
-+                return false;
-+            }
-+        }
-+    }
-+
-+    private boolean isPortAvailable(String bindIp, int port) {
-+        try (ServerSocket socket = new ServerSocket()) {
-+            socket.setReuseAddress(true);
-+            socket.bind(new InetSocketAddress(bindIp, port));
-+            return true;
-+        } catch (Throwable e) {
-+            return false;
-+        }
-+    }
-+
-+    public String getStatsString() {
-+        if (!isRunning) return null;
-+        try {
-+            ProxyLibrary lib = getLibrary();
-+            Pointer ptr = lib.GetStats();
-+            if (ptr != null) {
-+                String str = ptr.getString(0);
-+                lib.FreeString(ptr);
-+                return str;
-+            }
-+        } catch (Throwable ignore) {}
-+        return null;
-+    }
-+
-+    public List<String> getLogs() {
-+        synchronized (logsBuffer) {
-+            return new ArrayList<>(logsBuffer);
-+        }
-+    }
-+
-+    public void clearLogs() {
-+        synchronized (logsBuffer) {
-+            logsBuffer.clear();
-+        }
-+    }
-+
-+    private void startLogcatReader() {
-+        stopLogcatReader();
-+        logcatThread = new Thread(() -> {
-+            try {
-+                ProcessBuilder pb = new ProcessBuilder("logcat", "-v", "time", "-s", "TgWsProxy:V");
-+                pb.redirectErrorStream(true);
-+                logcatProcess = pb.start();
-+                try (BufferedReader reader = new BufferedReader(new InputStreamReader(logcatProcess.getInputStream()))) {
-+                    String line;
-+                    while (isRunning && (line = reader.readLine()) != null) {
-+                        synchronized (logsBuffer) {
-+                            if (logsBuffer.size() > 200) {
-+                                logsBuffer.remove(0);
-+                            }
-+                            logsBuffer.add(line);
-+                        }
-+                    }
-+                }
-+            } catch (Throwable e) {
-+                FileLog.e("WsProxy: Failed to read logcat", e);
-+            }
-+        }, "WsProxyLogReader");
-+        logcatThread.start();
-+    }
-+
-+    private void stopLogcatReader() {
-+        if (logcatProcess != null) {
-+            try {
-+                logcatProcess.destroy();
-+            } catch (Throwable ignore) {}
-+            logcatProcess = null;
-+        }
-+        logcatThread = null;
-+    }
-+}
-\ No newline at end of file
 --- Telegram-Orig/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java	2026-11-14 10:03:26.610677100 +0300
 +++ Telegram-SafeMode/TMessagesProj/src/main/java/org/telegram/tgnet/ConnectionsManager.java	2026-11-14 10:20:59.514800600 +0300
 @@ -862,10 +862,12 @@
@@ -8167,7 +7084,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
          TextPaint currentStatusPaint = Theme.dialogs_offlinePaint;
          if (chat == null || subLabel != null) {
 --- Telegram-Orig/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java	2026-11-14 10:03:26.734900300 +0300
-+++ Telegram-SafeMode/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java	2026-11-29 18:18:41.592926600 +0300
++++ Telegram-SafeMode/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java	2026-11-29 18:29:56.527473100 +0300
 @@ -918,10 +918,41 @@
      private int[] maxMessageId = new int[]{Integer.MAX_VALUE, Integer.MAX_VALUE};
      private int[] minMessageId = new int[]{Integer.MIN_VALUE, Integer.MIN_VALUE};
@@ -17359,7 +16276,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +    // Safemode end
  }
 --- Telegram-Orig/TMessagesProj/src/main/java/org/telegram/ui/ProxyListActivity.java	2026-11-14 10:03:27.027507800 +0300
-+++ Telegram-SafeMode/TMessagesProj/src/main/java/org/telegram/ui/ProxyListActivity.java	2026-11-14 10:21:00.875338900 +0300
++++ Telegram-SafeMode/TMessagesProj/src/main/java/org/telegram/ui/ProxyListActivity.java	2026-11-29 18:46:33.408402800 +0300
 @@ -12,14 +12,21 @@
  
  import android.animation.Animator;
@@ -17462,7 +16379,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
          updateRows(true);
  
          return true;
-@@ -414,37 +445,40 @@
+@@ -414,37 +445,47 @@
          listView.setLayoutManager(layoutManager = new LinearLayoutManager(context, LinearLayoutManager.VERTICAL, false));
          frameLayout.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.LEFT));
          listView.setAdapter(listAdapter);
@@ -17487,10 +16404,17 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                      }
                  }
                  useProxySettings = !useProxySettings;
-                 updateRows(true);
+-                updateRows(true);
  
 -                SharedPreferences preferences = MessagesController.getGlobalMainSettings();
--
++                // Safemode: При выключении общего тумблера прокси гарантированно останавливаем встроенный WS-прокси
++                if (!useProxySettings) {
++                    smcLocal.setBuiltinProxyUserDisabled(true);
++                    org.telegram.messenger.WsProxyController.getInstance(currentAccount).stop();
++                }
++
++                updateRows(true);
+ 
                  TextCheckCell textCheckCell = (TextCheckCell) view;
                  textCheckCell.setChecked(useProxySettings);
  
@@ -17507,7 +16431,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  NotificationCenter.getGlobalInstance().addWeakObserver(ProxyListActivity.this, NotificationCenter.proxySettingsChanged);
  
                  for (int a = proxyStartRow; a < proxyEndRow; a++) {
-@@ -459,10 +493,30 @@
+@@ -459,10 +500,30 @@
                  TextCheckCell textCheckCell = (TextCheckCell) view;
                  textCheckCell.setChecked(SharedConfig.proxyRotationEnabled);
                  SharedConfig.saveConfig();
@@ -17538,7 +16462,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                      listAdapter.toggleSelected(position);
                      return;
                  }
-@@ -471,25 +525,29 @@
+@@ -471,25 +532,29 @@
                  SharedPreferences.Editor editor = MessagesController.getGlobalMainSettings().edit();
                  info.settings.toSharedPreferences(editor);
                  editor.putBoolean("proxy_enabled", useProxySettings);
@@ -17575,7 +16499,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              } else if (position == deleteAllRow) {
                  AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
                  builder.setMessage(getString(R.string.DeleteAllProxiesConfirm));
-@@ -608,10 +666,12 @@
+@@ -608,10 +673,12 @@
          }
          return super.onBackPressed(invoked);
      }
@@ -17588,7 +16512,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
          if (useProxySettings && SharedConfig.currentProxy != null && SharedConfig.proxyList.size() > 1 && IS_PROXY_ROTATION_AVAILABLE) {
              rotationRow = rowCount++;
              if (SharedConfig.proxyRotationEnabled) {
-@@ -629,15 +689,38 @@
+@@ -629,15 +696,38 @@
          if (rotationTimeoutInfoRow == -1) {
              useProxyShadowRow = rowCount++;
          } else {
@@ -17628,7 +16552,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              if (!wasCheckedAllList) {
                  for (SharedConfig.ProxyInfo info : proxyList) {
                      if (info.checking || info.availableCheckTime == 0) {
-@@ -855,30 +938,40 @@
+@@ -855,30 +945,40 @@
                  }
                  case VIEW_TYPE_TEXT_SETTING: {
                      TextSettingsCell textCell = (TextSettingsCell) holder.itemView;
@@ -17669,7 +16593,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  }
                  case VIEW_TYPE_INFO: {
                      TextInfoPrivacyCell cell = (TextInfoPrivacyCell) holder.itemView;
-@@ -906,11 +999,17 @@
+@@ -906,11 +1006,17 @@
                          }
                          chooseView.setCallback(i -> {
                              SharedConfig.proxyRotationTimeout = i;
@@ -17688,7 +16612,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  }
              }
          }
-@@ -953,11 +1052,11 @@
+@@ -953,11 +1059,11 @@
          }
  
          @Override
@@ -17701,7 +16625,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
          @Override
          public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
              View view;
-@@ -1005,34 +1104,44 @@
+@@ -1005,34 +1111,44 @@
                  return -3;
              } else if (position == useProxyRow) {
                  return -4;
@@ -17752,7 +16676,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  return VIEW_TYPE_SLIDE_CHOOSER;
              } else if (position >= proxyStartRow && position < proxyEndRow) {
                  return VIEW_TYPE_PROXY_DETAIL;
-@@ -1093,6 +1202,250 @@
+@@ -1093,6 +1209,250 @@
          keys.add(Theme.key_actionBarDefaultTitle);
          keys.add(Theme.key_actionBarDefaultIcon);
          keys.add(Theme.key_actionBarDefault);
@@ -18003,779 +16927,6 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +        showDialog(builder.create());
 +    }
  }
---- Telegram-Orig/TMessagesProj/src/main/java/org/telegram/ui/SafeModeSettingsActivity.java	1970-01-01 03:00:00.000000000 +0300
-+++ Telegram-SafeMode/TMessagesProj/src/main/java/org/telegram/ui/SafeModeSettingsActivity.java	2026-11-14 10:21:01.539455400 +0300
-@@ -0,0 +1,769 @@
-+package org.telegram.ui;
-+
-+import android.content.Context;
-+import android.graphics.PorterDuff;
-+import android.graphics.PorterDuffColorFilter;
-+import android.graphics.Typeface;
-+import android.util.TypedValue;
-+import android.view.Gravity;
-+import android.view.View;
-+import android.view.ViewGroup;
-+import android.widget.FrameLayout;
-+import android.widget.LinearLayout;
-+import android.widget.ScrollView;
-+import android.widget.TextView;
-+import android.widget.Toast;
-+
-+import androidx.recyclerview.widget.LinearLayoutManager;
-+import androidx.recyclerview.widget.RecyclerView;
-+
-+import org.telegram.messenger.AndroidUtilities;
-+import org.telegram.messenger.BuildVars;
-+import org.telegram.messenger.LocaleController;
-+import org.telegram.messenger.NotificationCenter;
-+import org.telegram.messenger.R;
-+import org.telegram.messenger.SecretModeController;
-+import org.telegram.messenger.Utilities;
-+import org.telegram.messenger.WsProxyController;
-+import org.telegram.ui.ActionBar.ActionBar;
-+import org.telegram.ui.ActionBar.AlertDialog;
-+import org.telegram.ui.ActionBar.BaseFragment;
-+import org.telegram.ui.ActionBar.Theme;
-+import org.telegram.ui.Cells.HeaderCell;
-+import org.telegram.ui.Cells.ShadowSectionCell;
-+import org.telegram.ui.Cells.TextCheckCell;
-+import org.telegram.ui.Cells.TextSettingsCell;
-+import org.telegram.ui.Components.BulletinFactory;
-+import org.telegram.ui.Components.EditTextBoldCursor;
-+import org.telegram.ui.Components.LayoutHelper;
-+import org.telegram.ui.Components.RecyclerListView;
-+
-+import java.util.List;
-+
-+public class SafeModeSettingsActivity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate {
-+
-+    private ListAdapter listAdapter;
-+    private RecyclerListView listView;
-+
-+    private int rowCount;
-+
-+    // Секция 1: Статус и доступ
-+    private int statusHeaderRow;
-+    private int statusRow;
-+    private int passwordRow;
-+    private int timerRow;
-+    private int screenshotsRow;
-+    private int hideRecentsRow;
-+    private int statusSectionRow;
-+
-+    // Секция 2: Видимость и маскировка
-+    private int visibilityHeaderRow;
-+    private int hideSettingsRow;
-+    private int hideFeedRow;
-+    private int hideProxyRow;
-+    private int visibilitySectionRow;
-+
-+    // Секция 3: Встроенный WS-прокси
-+    private int proxyHeaderRow;
-+    private int proxyEnableRow;
-+    private int proxyAutoRow;
-+    private int proxyCfRow;
-+    private int proxySettingsRow;
-+    private int proxyLogsRow;
-+    private int proxySectionRow;
-+
-+    // Секция 4: Бэкап и перенос
-+    private int backupHeaderRow;
-+    private int exportBackupRow;
-+    private int backupSectionRow;
-+
-+    // Секция 5: Обновления приложения и GitHub
-+    private int updatesHeaderRow;
-+    private int checkUpdatesRow;
-+    private int autoCheckUpdatesRow;
-+    private int updatesNotifyInSafeRow;
-+    private int gitHubRow;
-+    private int updatesSectionRow;
-+
-+    @Override
-+    public boolean onFragmentCreate() {
-+        super.onFragmentCreate();
-+        getNotificationCenter().addObserver(this, NotificationCenter.secretModeUpdated);
-+        getNotificationCenter().addObserver(this, NotificationCenter.proxySettingsChanged);
-+        updateRows();
-+        return true;
-+    }
-+
-+    @Override
-+    public void onFragmentDestroy() {
-+        super.onFragmentDestroy();
-+        getNotificationCenter().removeObserver(this, NotificationCenter.secretModeUpdated);
-+        getNotificationCenter().removeObserver(this, NotificationCenter.proxySettingsChanged);
-+    }
-+
-+    @Override
-+    public View createView(Context context) {
-+        actionBar.setBackButtonImage(R.drawable.ic_ab_back);
-+        actionBar.setTitle(LocaleController.getString("SafeModeSettings", R.string.SafeModeSettings));
-+        actionBar.setAllowOverlayTitle(true);
-+        actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
-+            @Override
-+            public void onItemClick(int id) {
-+                if (id == -1) {
-+                    finishFragment();
-+                }
-+            }
-+        });
-+
-+        listAdapter = new ListAdapter(context);
-+
-+        fragmentView = new FrameLayout(context);
-+        FrameLayout frameLayout = (FrameLayout) fragmentView;
-+        frameLayout.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
-+
-+        listView = new RecyclerListView(context);
-+        listView.setVerticalScrollBarEnabled(false);
-+        listView.setLayoutManager(new LinearLayoutManager(context, LinearLayoutManager.VERTICAL, false));
-+        frameLayout.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.LEFT));
-+        listView.setAdapter(listAdapter);
-+        listView.setOnItemClickListener((view, position) -> {
-+            SecretModeController smc = SecretModeController.getInstance(currentAccount);
-+
-+            if (position == statusRow) {
-+                if (smc.isSecretModeActive) {
-+                    smc.isSecretModeActive = false;
-+                    smc.applySafeModeState();
-+                    if (!smc.isSettingsAllowed()) {
-+                        finishFragment(false);
-+                    } else {
-+                        updateRows();
-+                    }
-+                } else {
-+                    promptPasswordToUnlock(context);
-+                }
-+            } else if (position == passwordRow) {
-+                showChangePasswordDialog(context);
-+            } else if (position == timerRow) {
-+                showTimerSelectorDialog(context);
-+            } else if (position == screenshotsRow) {
-+                boolean next = !smc.isScreenshotsRestricted();
-+                smc.setScreenshotsRestricted(next);
-+                if (view instanceof TextCheckCell) {
-+                    ((TextCheckCell) view).setChecked(next);
-+                }
-+                if (getParentActivity() instanceof LaunchActivity) {
-+                    ((LaunchActivity) getParentActivity()).invalidateSecretModeFlagSecure();
-+                }
-+            } else if (position == hideRecentsRow) {
-+                boolean next = !smc.isHideInRecentsEnabled();
-+                smc.setHideInRecentsEnabled(next);
-+                if (view instanceof TextCheckCell) {
-+                    ((TextCheckCell) view).setChecked(next);
-+                }
-+                if (getParentActivity() instanceof LaunchActivity) {
-+                    ((LaunchActivity) getParentActivity()).invalidateSecretModeFlagSecure();
-+                }
-+            } else if (position == hideSettingsRow) {
-+                boolean next = !smc.isSettingsOnlyInSecret();
-+                smc.setSettingsOnlyInSecret(next);
-+                if (view instanceof TextCheckCell) {
-+                    ((TextCheckCell) view).setChecked(next);
-+                }
-+            } else if (position == hideFeedRow) {
-+                boolean next = !smc.isFeedOnlyInSecret();
-+                smc.setFeedOnlyInSecret(next);
-+                if (view instanceof TextCheckCell) {
-+                    ((TextCheckCell) view).setChecked(next);
-+                }
-+            } else if (position == hideProxyRow) {
-+                boolean next = !smc.isProxyOnlyInSecret();
-+                smc.setProxyOnlyInSecret(next);
-+                if (view instanceof TextCheckCell) {
-+                    ((TextCheckCell) view).setChecked(next);
-+                }
-+            } else if (position == proxyEnableRow) {
-+                WsProxyController ws = WsProxyController.getInstance(currentAccount);
-+                boolean willEnable = smc.isBuiltinProxyUserDisabled();
-+                smc.setBuiltinProxyUserDisabled(!willEnable);
-+                if (view instanceof TextCheckCell) {
-+                    ((TextCheckCell) view).setChecked(willEnable);
-+                }
-+                if (willEnable) {
-+                    ws.start();
-+                } else {
-+                    ws.stop();
-+                }
-+                updateRows();
-+            } else if (position == proxyAutoRow) {
-+                boolean next = !smc.isBuiltinProxyAutoEnabled();
-+                smc.setBuiltinProxyAutoEnabled(next);
-+                if (view instanceof TextCheckCell) {
-+                    ((TextCheckCell) view).setChecked(next);
-+                }
-+            } else if (position == proxyCfRow) {
-+                boolean next = !smc.isBuiltinProxyCfEnabled();
-+                smc.setBuiltinProxyCfEnabled(next);
-+                if (view instanceof TextCheckCell) {
-+                    ((TextCheckCell) view).setChecked(next);
-+                }
-+                WsProxyController ws = WsProxyController.getInstance(currentAccount);
-+                if (ws.isRunning()) {
-+                    ws.restart();
-+                }
-+            } else if (position == proxySettingsRow) {
-+                showProxySettingsDialog(context);
-+            } else if (position == proxyLogsRow) {
-+                showProxyLogsDialog(context);
-+            } else if (position == checkUpdatesRow) {
-+                org.telegram.messenger.GitHubUpdateController.getInstance().checkUpdatesManual(context, SafeModeSettingsActivity.this);
-+            } else if (position == autoCheckUpdatesRow) {
-+                boolean next = !smc.isAutoCheckUpdatesEnabled();
-+                smc.setAutoCheckUpdatesEnabled(next);
-+                if (view instanceof TextCheckCell) {
-+                    ((TextCheckCell) view).setChecked(next);
-+                }
-+            } else if (position == updatesNotifyInSafeRow) {
-+                boolean next = !smc.isUpdatesNotifyInSafe();
-+                smc.setUpdatesNotifyInSafe(next);
-+                if (view instanceof TextCheckCell) {
-+                    ((TextCheckCell) view).setChecked(next);
-+                }
-+            } else if (position == gitHubRow) {
-+                org.telegram.messenger.browser.Browser.openUrl(getParentActivity(), "https://github.com/" + org.telegram.messenger.GitHubUpdateController.GITHUB_OWNER + "/" + org.telegram.messenger.GitHubUpdateController.GITHUB_REPO);
-+            } else if (position == exportBackupRow) {
-+                if (!smc.isSecretModeActive) {
-+                    Toast.makeText(context, LocaleController.getString("secret_mode_pass_wrong", R.string.secret_mode_pass_wrong), Toast.LENGTH_SHORT).show();
-+                    return;
-+                }
-+                smc.exportConfig(getParentActivity(), success -> {
-+                    if (getParentActivity() != null) {
-+                        if (success) {
-+                            BulletinFactory.of(SafeModeSettingsActivity.this).createSimpleBulletin(
-+                                    R.raw.contact_check,
-+                                    LocaleController.getString("secret_mode_export_success", R.string.secret_mode_export_success)
-+                            ).show();
-+                        } else {
-+                            BulletinFactory.of(SafeModeSettingsActivity.this).createErrorBulletin(
-+                                    LocaleController.getString("secret_mode_export_error", R.string.secret_mode_export_error)
-+                            ).show();
-+                        }
-+                    }
-+                });
-+            }
-+        });
-+
-+        return fragmentView;
-+    }
-+
-+    @Override
-+    public void onResume() {
-+        super.onResume();
-+        SecretModeController smc = SecretModeController.getInstance(currentAccount);
-+        if (!smc.isSecretModeActive && !smc.isSettingsAllowed()) {
-+            finishFragment(false);
-+            return;
-+        }
-+        updateRows();
-+    }
-+
-+    @Override
-+    public void didReceivedNotification(int id, int account, Object... args) {
-+        if (id == NotificationCenter.secretModeUpdated) {
-+            SecretModeController smc = SecretModeController.getInstance(currentAccount);
-+            if (!smc.isSecretModeActive && !smc.isSettingsAllowed()) {
-+                finishFragment(false);
-+                return;
-+            }
-+            updateRows();
-+        } else if (id == NotificationCenter.proxySettingsChanged) {
-+            updateRows();
-+        }
-+    }
-+
-+    private void updateRows() {
-+        rowCount = 0;
-+
-+        statusHeaderRow = rowCount++;
-+        statusRow = rowCount++;
-+        passwordRow = rowCount++;
-+        timerRow = rowCount++;
-+        screenshotsRow = rowCount++;
-+        hideRecentsRow = rowCount++;
-+        statusSectionRow = rowCount++;
-+
-+        visibilityHeaderRow = rowCount++;
-+        hideSettingsRow = rowCount++;
-+        hideFeedRow = rowCount++;
-+        hideProxyRow = rowCount++;
-+        visibilitySectionRow = rowCount++;
-+
-+        proxyHeaderRow = rowCount++;
-+        proxyEnableRow = rowCount++;
-+        proxyAutoRow = rowCount++;
-+        proxyCfRow = rowCount++;
-+        proxySettingsRow = rowCount++;
-+        proxyLogsRow = rowCount++;
-+        proxySectionRow = rowCount++;
-+
-+        backupHeaderRow = rowCount++;
-+        exportBackupRow = rowCount++;
-+        backupSectionRow = rowCount++;
-+
-+        updatesHeaderRow = rowCount++;
-+        checkUpdatesRow = rowCount++;
-+        autoCheckUpdatesRow = rowCount++;
-+        updatesNotifyInSafeRow = rowCount++;
-+        gitHubRow = rowCount++;
-+        updatesSectionRow = rowCount++;
-+
-+        if (listAdapter != null) {
-+            listAdapter.notifyDataSetChanged();
-+        }
-+    }
-+
-+    private void promptPasswordToUnlock(Context context) {
-+        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
-+        builder.setTitle(LocaleController.getString("SafeModeUnlockTitle", R.string.SafeModeUnlockTitle));
-+
-+        final EditTextBoldCursor input = new EditTextBoldCursor(context);
-+        input.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
-+        input.setHint(LocaleController.getString("SafeModeEnterPasswordHint", R.string.SafeModeEnterPasswordHint));
-+        input.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
-+        input.setHintTextColor(Theme.getColor(Theme.key_dialogTextHint));
-+        input.setCursorColor(Theme.getColor(Theme.key_dialogTextBlack));
-+        input.setBackground(Theme.createEditTextDrawable(context, true));
-+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
-+
-+        FrameLayout container = new FrameLayout(context);
-+        container.setPadding(AndroidUtilities.dp(24), AndroidUtilities.dp(10), AndroidUtilities.dp(24), AndroidUtilities.dp(10));
-+        container.addView(input, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-+        builder.setView(container);
-+
-+        builder.setPositiveButton(LocaleController.getString("OK", R.string.OK), (dialog, which) -> {
-+            String entered = input.getText().toString().trim();
-+            SecretModeController smc = SecretModeController.getInstance(currentAccount);
-+            smc.checkPasswordAsync(entered, success -> {
-+                if (success) {
-+                    smc.isSecretModeActive = true;
-+                    smc.applySafeModeState();
-+                    updateRows();
-+                } else {
-+                    Toast.makeText(context, LocaleController.getString("secret_mode_pass_wrong", R.string.secret_mode_pass_wrong), Toast.LENGTH_SHORT).show();
-+                }
-+            });
-+        });
-+        builder.setNegativeButton(LocaleController.getString("Cancel", R.string.Cancel), null);
-+        showDialog(builder.create());
-+    }
-+
-+    private void showChangePasswordDialog(Context context) {
-+        SecretModeController smc = SecretModeController.getInstance(currentAccount);
-+        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
-+        builder.setTitle(LocaleController.getString("SafeModeChangePassword", R.string.SafeModeChangePassword));
-+
-+        LinearLayout container = new LinearLayout(context);
-+        container.setOrientation(LinearLayout.VERTICAL);
-+        container.setPadding(AndroidUtilities.dp(24), AndroidUtilities.dp(10), AndroidUtilities.dp(24), AndroidUtilities.dp(10));
-+
-+        final EditTextBoldCursor oldPasswordInput = new EditTextBoldCursor(context);
-+        if (smc.hasPassword()) {
-+            oldPasswordInput.setHint(LocaleController.getString("SafeModeCurrentPassword", R.string.SafeModeCurrentPassword));
-+            oldPasswordInput.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
-+            oldPasswordInput.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
-+            oldPasswordInput.setHintTextColor(Theme.getColor(Theme.key_dialogTextHint));
-+            oldPasswordInput.setCursorColor(Theme.getColor(Theme.key_dialogTextBlack));
-+            oldPasswordInput.setBackground(Theme.createEditTextDrawable(context, true));
-+            oldPasswordInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
-+            container.addView(oldPasswordInput, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 16));
-+        }
-+
-+        final EditTextBoldCursor newPasswordInput = new EditTextBoldCursor(context);
-+        newPasswordInput.setHint(LocaleController.getString("SafeModeNewPassword", R.string.SafeModeNewPassword));
-+        newPasswordInput.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
-+        newPasswordInput.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
-+        newPasswordInput.setHintTextColor(Theme.getColor(Theme.key_dialogTextHint));
-+        newPasswordInput.setCursorColor(Theme.getColor(Theme.key_dialogTextBlack));
-+        newPasswordInput.setBackground(Theme.createEditTextDrawable(context, true));
-+        newPasswordInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
-+        container.addView(newPasswordInput, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
-+
-+        builder.setView(container);
-+        builder.setPositiveButton(LocaleController.getString("Save", R.string.Save), (dialog, which) -> {
-+            String newPass = newPasswordInput.getText().toString().trim();
-+            if (newPass.isEmpty() || newPass.contains(" ")) {
-+                Toast.makeText(context, LocaleController.getString("secret_mode_pass_invalid", R.string.secret_mode_pass_invalid), Toast.LENGTH_SHORT).show();
-+                return;
-+            }
-+
-+            if (smc.hasPassword()) {
-+                String oldPass = oldPasswordInput.getText().toString().trim();
-+                smc.checkPasswordAsync(oldPass, success -> {
-+                    if (success) {
-+                        smc.setPasswordAsync(newPass, () -> {
-+                            Toast.makeText(context, LocaleController.getString("secret_mode_pass_changed", R.string.secret_mode_pass_changed), Toast.LENGTH_SHORT).show();
-+                            updateRows();
-+                        });
-+                    } else {
-+                        Toast.makeText(context, LocaleController.getString("secret_mode_pass_wrong", R.string.secret_mode_pass_wrong), Toast.LENGTH_SHORT).show();
-+                    }
-+                });
-+            } else {
-+                smc.setPasswordAsync(newPass, () -> {
-+                    Toast.makeText(context, LocaleController.getString("secret_mode_pass_set", R.string.secret_mode_pass_set), Toast.LENGTH_SHORT).show();
-+                    updateRows();
-+                });
-+            }
-+        });
-+        builder.setNegativeButton(LocaleController.getString("Cancel", R.string.Cancel), null);
-+        showDialog(builder.create());
-+    }
-+
-+    private void showTimerSelectorDialog(Context context) {
-+        SecretModeController smc = SecretModeController.getInstance(currentAccount);
-+        final float[] values = new float[]{0f, 1f, 2f, 5f, 10f, 15f, 30f, -1f};
-+        final CharSequence[] names = new CharSequence[]{
-+                LocaleController.formatPluralString("Minutes", 0),
-+                LocaleController.formatPluralString("Minutes", 1),
-+                LocaleController.formatPluralString("Minutes", 2),
-+                LocaleController.formatPluralString("Minutes", 5),
-+                LocaleController.formatPluralString("Minutes", 10),
-+                LocaleController.formatPluralString("Minutes", 15),
-+                LocaleController.formatPluralString("Minutes", 30),
-+                LocaleController.getString("SafeModeTimerDisabled", R.string.SafeModeTimerDisabled)
-+        };
-+
-+        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
-+        builder.setTitle(LocaleController.getString("SafeModeAutoLockTimer", R.string.SafeModeAutoLockTimer));
-+        builder.setItems(names, (dialog, which) -> {
-+            smc.setTimeout(values[which]);
-+            updateRows();
-+        });
-+        builder.setNegativeButton(LocaleController.getString("Cancel", R.string.Cancel), null);
-+        showDialog(builder.create());
-+    }
-+
-+    private void showProxySettingsDialog(Context context) {
-+        SecretModeController smc = SecretModeController.getInstance(currentAccount);
-+        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
-+        builder.setTitle(LocaleController.getString("builtin_proxy_settings", R.string.builtin_proxy_settings));
-+
-+        LinearLayout container = new LinearLayout(context);
-+        container.setOrientation(LinearLayout.VERTICAL);
-+        container.setPadding(AndroidUtilities.dp(24), AndroidUtilities.dp(10), AndroidUtilities.dp(24), AndroidUtilities.dp(10));
-+
-+        TextView portLabel = new TextView(context);
-+        portLabel.setText(LocaleController.getString("builtin_proxy_port_label", R.string.builtin_proxy_port_label));
-+        portLabel.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
-+        container.addView(portLabel);
-+
-+        EditTextBoldCursor portInput = new EditTextBoldCursor(context);
-+        portInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-+        portInput.setText(String.valueOf(smc.getBuiltinProxyPort()));
-+        portInput.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
-+        portInput.setCursorColor(Theme.getColor(Theme.key_dialogTextBlack));
-+        container.addView(portInput);
-+
-+        TextView poolLabel = new TextView(context);
-+        poolLabel.setText("\n" + LocaleController.getString("builtin_proxy_pool_label", R.string.builtin_proxy_pool_label));
-+        poolLabel.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
-+        container.addView(poolLabel);
-+
-+        LinearLayout poolButtons = new LinearLayout(context);
-+        poolButtons.setOrientation(LinearLayout.HORIZONTAL);
-+        poolButtons.setPadding(0, AndroidUtilities.dp(6), 0, AndroidUtilities.dp(6));
-+        final int[] selectedPool = new int[]{smc.getBuiltinProxyPoolSize()};
-+        final int[] poolValues = new int[]{2, 4, 6, 8};
-+        final TextView[] poolViews = new TextView[poolValues.length];
-+
-+        for (int i = 0; i < poolValues.length; i++) {
-+            final int pVal = poolValues[i];
-+            TextView pBtn = new TextView(context);
-+            poolViews[i] = pBtn;
-+            pBtn.setText(String.valueOf(pVal));
-+            pBtn.setGravity(Gravity.CENTER);
-+            pBtn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
-+            pBtn.setTypeface(AndroidUtilities.bold());
-+            pBtn.setPadding(AndroidUtilities.dp(12), AndroidUtilities.dp(8), AndroidUtilities.dp(12), AndroidUtilities.dp(8));
-+
-+            boolean isCur = (selectedPool[0] == pVal);
-+            pBtn.setBackground(Theme.createRoundRectDrawable(AndroidUtilities.dp(8), isCur ? Theme.getColor(Theme.key_featuredStickers_addButton) : Theme.getColor(Theme.key_chat_inBubble)));
-+            pBtn.setTextColor(isCur ? 0xFFFFFFFF : Theme.getColor(Theme.key_dialogTextBlack));
-+
-+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f);
-+            if (i > 0) lp.leftMargin = AndroidUtilities.dp(8);
-+            pBtn.setLayoutParams(lp);
-+
-+            pBtn.setOnClickListener(v -> {
-+                selectedPool[0] = pVal;
-+                for (int j = 0; j < poolValues.length; j++) {
-+                    boolean sel = (poolValues[j] == pVal);
-+                    poolViews[j].setBackground(Theme.createRoundRectDrawable(AndroidUtilities.dp(8), sel ? Theme.getColor(Theme.key_featuredStickers_addButton) : Theme.getColor(Theme.key_chat_inBubble)));
-+                    poolViews[j].setTextColor(sel ? 0xFFFFFFFF : Theme.getColor(Theme.key_dialogTextBlack));
-+                }
-+            });
-+            poolButtons.addView(pBtn);
-+        }
-+        container.addView(poolButtons);
-+
-+        TextView secretLabel = new TextView(context);
-+        secretLabel.setText("\n" + LocaleController.getString("builtin_proxy_secret_label", R.string.builtin_proxy_secret_label));
-+        secretLabel.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
-+        container.addView(secretLabel);
-+
-+        LinearLayout secretLayout = new LinearLayout(context);
-+        secretLayout.setOrientation(LinearLayout.HORIZONTAL);
-+        secretLayout.setGravity(Gravity.CENTER_VERTICAL);
-+
-+        TextView secretValue = new TextView(context);
-+        final String[] curSecret = new String[]{smc.getBuiltinProxySecret()};
-+        secretValue.setText("dd" + curSecret[0]);
-+        secretValue.setTextIsSelectable(true);
-+        secretValue.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
-+        secretValue.setTextColor(Theme.getColor(Theme.key_dialogTextGray));
-+        secretLayout.addView(secretValue, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
-+
-+        android.widget.ImageView refreshSecretBtn = new android.widget.ImageView(context);
-+        refreshSecretBtn.setImageResource(R.drawable.msg_retry);
-+        refreshSecretBtn.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_dialogTextBlue), PorterDuff.Mode.MULTIPLY));
-+        refreshSecretBtn.setPadding(AndroidUtilities.dp(8), AndroidUtilities.dp(8), AndroidUtilities.dp(8), AndroidUtilities.dp(8));
-+        refreshSecretBtn.setOnClickListener(v -> {
-+            curSecret[0] = smc.generateNewBuiltinProxySecret();
-+            secretValue.setText("dd" + curSecret[0]);
-+        });
-+        secretLayout.addView(refreshSecretBtn, new LinearLayout.LayoutParams(AndroidUtilities.dp(40), AndroidUtilities.dp(40)));
-+        container.addView(secretLayout);
-+
-+        builder.setView(container);
-+        builder.setPositiveButton(LocaleController.getString("Save", R.string.Save), (dialog, which) -> {
-+            int port = Utilities.parseInt(portInput.getText().toString());
-+            if (port > 0 && port <= 65535) {
-+                smc.setBuiltinProxyPort(port);
-+            }
-+            smc.setBuiltinProxyPoolSize(selectedPool[0]);
-+            smc.setBuiltinProxySecret(curSecret[0]);
-+
-+            int finalPort = smc.getBuiltinProxyPort();
-+            WsProxyController ws = WsProxyController.getInstance(currentAccount);
-+            ws.syncBuiltinProxyInfo("127.0.0.1", finalPort, "dd" + curSecret[0]);
-+            if (ws.isRunning()) {
-+                ws.restart();
-+            }
-+            updateRows();
-+        });
-+        builder.setNegativeButton(LocaleController.getString("Cancel", R.string.Cancel), null);
-+        showDialog(builder.create());
-+    }
-+
-+    private void showProxyLogsDialog(Context context) {
-+        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
-+        builder.setTitle(LocaleController.getString("builtin_proxy_logs", R.string.EventLog));
-+
-+        LinearLayout root = new LinearLayout(context);
-+        root.setOrientation(LinearLayout.VERTICAL);
-+
-+        ScrollView scrollView = new ScrollView(context);
-+        TextView logsView = new TextView(context);
-+        logsView.setPadding(AndroidUtilities.dp(16), AndroidUtilities.dp(8), AndroidUtilities.dp(16), AndroidUtilities.dp(8));
-+        logsView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11);
-+        logsView.setTypeface(Typeface.MONOSPACE);
-+        logsView.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
-+        scrollView.addView(logsView);
-+
-+        List<String> rawLogs = WsProxyController.getInstance(currentAccount).getLogs();
-+        if (rawLogs.isEmpty()) {
-+            logsView.setText(LocaleController.getString("builtin_proxy_logs_empty", R.string.NoResult));
-+        } else {
-+            StringBuilder sb = new StringBuilder();
-+            for (String line : rawLogs) {
-+                sb.append(line).append("\n");
-+            }
-+            logsView.setText(sb.toString());
-+        }
-+
-+        root.addView(scrollView, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, AndroidUtilities.dp(300)));
-+        builder.setView(root);
-+
-+        builder.setPositiveButton(LocaleController.getString("OK", R.string.OK), null);
-+        builder.setNeutralButton(LocaleController.getString("ClearHistory", R.string.ClearHistory), (dialog, which) -> {
-+            WsProxyController.getInstance(currentAccount).clearLogs();
-+        });
-+        showDialog(builder.create());
-+    }
-+
-+    private class ListAdapter extends RecyclerListView.SelectionAdapter {
-+
-+        private final Context mContext;
-+
-+        public ListAdapter(Context context) {
-+            mContext = context;
-+        }
-+
-+        @Override
-+        public int getItemCount() {
-+            return rowCount;
-+        }
-+
-+        @Override
-+        public boolean isEnabled(RecyclerView.ViewHolder holder) {
-+            int position = holder.getAdapterPosition();
-+            return position == statusRow || position == passwordRow || position == timerRow
-+                    || position == screenshotsRow || position == hideRecentsRow
-+                    || position == hideSettingsRow || position == hideFeedRow || position == hideProxyRow
-+                    || position == proxyEnableRow || position == proxyAutoRow || position == proxyCfRow || position == proxySettingsRow || position == proxyLogsRow
-+                    || position == exportBackupRow
-+                    || position == checkUpdatesRow || position == autoCheckUpdatesRow || position == updatesNotifyInSafeRow || position == gitHubRow;
-+        }
-+
-+        @Override
-+        public int getItemViewType(int position) {
-+            if (position == statusSectionRow || position == visibilitySectionRow || position == proxySectionRow || position == updatesSectionRow || position == backupSectionRow) {
-+                return 0; // Shadow
-+            } else if (position == statusHeaderRow || position == visibilityHeaderRow || position == proxyHeaderRow || position == updatesHeaderRow || position == backupHeaderRow) {
-+                return 1; // Header
-+            } else if (position == screenshotsRow || position == hideRecentsRow
-+                    || position == hideSettingsRow || position == hideFeedRow || position == hideProxyRow
-+                    || position == proxyEnableRow || position == proxyAutoRow || position == proxyCfRow
-+                    || position == autoCheckUpdatesRow || position == updatesNotifyInSafeRow) {
-+                return 2; // TextCheckCell
-+            } else {
-+                return 3; // TextSettingsCell
-+            }
-+        }
-+
-+        @Override
-+        public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
-+            View view;
-+            switch (viewType) {
-+                case 0:
-+                    view = new ShadowSectionCell(mContext);
-+                    break;
-+                case 1:
-+                    view = new HeaderCell(mContext);
-+                    view.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
-+                    break;
-+                case 2:
-+                    view = new TextCheckCell(mContext);
-+                    view.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
-+                    break;
-+                default:
-+                    view = new TextSettingsCell(mContext);
-+                    view.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
-+                    break;
-+            }
-+            return new RecyclerListView.Holder(view);
-+        }
-+
-+        @Override
-+        public void onBindViewHolder(RecyclerView.ViewHolder holder, int position) {
-+            SecretModeController smc = SecretModeController.getInstance(currentAccount);
-+
-+            switch (holder.getItemViewType()) {
-+                case 1: {
-+                    HeaderCell headerCell = (HeaderCell) holder.itemView;
-+                    if (position == statusHeaderRow) {
-+                        headerCell.setText(LocaleController.getString("SafeModeStatusHeader", R.string.SafeModeStatusHeader));
-+                    } else if (position == visibilityHeaderRow) {
-+                        headerCell.setText(LocaleController.getString("SafeModeVisibilityHeader", R.string.SafeModeVisibilityHeader));
-+                    } else if (position == proxyHeaderRow) {
-+                        headerCell.setText(LocaleController.getString("builtin_proxy_header", R.string.builtin_proxy_header));
-+                    } else if (position == updatesHeaderRow) {
-+                        headerCell.setText(LocaleController.getString("SafeModeUpdatesHeader", R.string.SafeModeUpdatesHeader));
-+                    } else if (position == backupHeaderRow) {
-+                        headerCell.setText(LocaleController.getString("SafeModeBackupHeader", R.string.SafeModeBackupHeader));
-+                    }
-+                    break;
-+                }
-+                case 2: {
-+                    TextCheckCell checkCell = (TextCheckCell) holder.itemView;
-+                    if (position == screenshotsRow) {
-+                        checkCell.setTextAndValueAndCheck(
-+                                LocaleController.getString("secret_screen_capture_title", R.string.secret_screen_capture_title),
-+                                LocaleController.getString("secret_screen_capture_desc", R.string.secret_screen_capture_desc),
-+                                smc.isScreenshotsRestricted(), true, true);
-+                    } else if (position == hideRecentsRow) {
-+                        checkCell.setTextAndValueAndCheck(
-+                                LocaleController.getString("secret_hide_recents_title", R.string.secret_hide_recents_title),
-+                                LocaleController.getString("secret_hide_recents_desc", R.string.secret_hide_recents_desc),
-+                                smc.isHideInRecentsEnabled(), false, false);
-+                    } else if (position == hideSettingsRow) {
-+                        checkCell.setTextAndValueAndCheck(
-+                                LocaleController.getString("SafeModeHideSettingsInSafeTitle", R.string.SafeModeHideSettingsInSafeTitle),
-+                                LocaleController.getString("SafeModeHideSettingsInSafeDesc", R.string.SafeModeHideSettingsInSafeDesc),
-+                                smc.isSettingsOnlyInSecret(), true, true);
-+                    } else if (position == hideFeedRow) {
-+                        checkCell.setTextAndValueAndCheck(
-+                                LocaleController.getString("feed_hide_in_safe_title", R.string.feed_hide_in_safe_title),
-+                                LocaleController.getString("feed_hide_in_safe_desc", R.string.feed_hide_in_safe_desc),
-+                                smc.isFeedOnlyInSecret(), true, true);
-+                    } else if (position == hideProxyRow) {
-+                        checkCell.setTextAndValueAndCheck(
-+                                LocaleController.getString("proxy_hide_in_safe_title", R.string.proxy_hide_in_safe_title),
-+                                LocaleController.getString("proxy_hide_in_safe_desc", R.string.proxy_hide_in_safe_desc),
-+                                smc.isProxyOnlyInSecret(), false, false);
-+                    } else if (position == proxyEnableRow) {
-+                        checkCell.setTextAndCheck(
-+                                LocaleController.getString("builtin_proxy_enable", R.string.builtin_proxy_enable),
-+                                !smc.isBuiltinProxyUserDisabled(), true);
-+                    } else if (position == proxyAutoRow) {
-+                        checkCell.setTextAndCheck(
-+                                LocaleController.getString("builtin_proxy_auto_connect", R.string.builtin_proxy_auto_connect),
-+                                smc.isBuiltinProxyAutoEnabled(), true);
-+                    } else if (position == proxyCfRow) {
-+                        checkCell.setTextAndCheck(
-+                                LocaleController.getString("builtin_proxy_cf_cdn", R.string.builtin_proxy_cf_cdn),
-+                                smc.isBuiltinProxyCfEnabled(), true);
-+                    } else if (position == autoCheckUpdatesRow) {
-+                        checkCell.setTextAndValueAndCheck(
-+                                LocaleController.getString("SafeModeAutoCheckUpdates", R.string.SafeModeAutoCheckUpdates),
-+                                LocaleController.getString("SafeModeAutoCheckUpdatesDesc", R.string.SafeModeAutoCheckUpdatesDesc),
-+                                smc.isAutoCheckUpdatesEnabled(), true, true);
-+                    } else if (position == updatesNotifyInSafeRow) {
-+                        checkCell.setTextAndValueAndCheck(
-+                                LocaleController.getString("SafeModeUpdatesNotifyInSafe", R.string.SafeModeUpdatesNotifyInSafe),
-+                                LocaleController.getString("SafeModeUpdatesNotifyInSafeDesc", R.string.SafeModeUpdatesNotifyInSafeDesc),
-+                                smc.isUpdatesNotifyInSafe(), false, true);
-+                    }
-+                    break;
-+                }
-+                case 3: {
-+                    TextSettingsCell textCell = (TextSettingsCell) holder.itemView;
-+                    if (position == statusRow) {
-+                        textCell.setTextAndValue(
-+                                LocaleController.getString("SafeModeCurrentMode", R.string.SafeModeCurrentMode),
-+                                smc.isSecretModeActive
-+                                        ? LocaleController.getString("SafeModeActiveSecret", R.string.SafeModeActiveSecret)
-+                                        : LocaleController.getString("SafeModeActiveSafe", R.string.SafeModeActiveSafe),
-+                                true);
-+                    } else if (position == passwordRow) {
-+                        textCell.setText(LocaleController.getString("SafeModeChangePassword", R.string.SafeModeChangePassword), true);
-+                    } else if (position == timerRow) {
-+                        float t = smc.getTimeout();
-+                        String val = t < 0
-+                                ? LocaleController.getString("SafeModeTimerDisabled", R.string.SafeModeTimerDisabled)
-+                                : (t == Math.floor(t)
-+                                ? LocaleController.formatPluralString("Minutes", (int) t)
-+                                : (t + " " + LocaleController.formatPluralString("Minutes", 1)));
-+                        textCell.setTextAndValue(LocaleController.getString("SafeModeAutoLockTimer", R.string.SafeModeAutoLockTimer), val, true);
-+                    } else if (position == proxySettingsRow) {
-+                        textCell.setText(LocaleController.getString("builtin_proxy_settings", R.string.builtin_proxy_settings), true);
-+                    } else if (position == proxyLogsRow) {
-+                        textCell.setText(LocaleController.getString("builtin_proxy_logs", R.string.builtin_proxy_logs), false);
-+                    } else if (position == exportBackupRow) {
-+                        textCell.setText(LocaleController.getString("secret_mode_cmd_export_desc", R.string.secret_mode_cmd_export_desc), false);
-+                    } else if (position == checkUpdatesRow) {
-+                        textCell.setTextAndValue(
-+                                LocaleController.getString("SafeModeCheckUpdates", R.string.SafeModeCheckUpdates),
-+                                "v" + BuildVars.BUILD_VERSION_STRING,
-+                                true);
-+                    } else if (position == gitHubRow) {
-+                        textCell.setTextAndValue(
-+                                LocaleController.getString("SafeModeGitHub", R.string.SafeModeGitHub),
-+                                org.telegram.messenger.GitHubUpdateController.GITHUB_OWNER + "/" + org.telegram.messenger.GitHubUpdateController.GITHUB_REPO,
-+                                false);
-+                    }
-+                    break;
-+                }
-+            }
-+        }
-+    }
-+}
-\ No newline at end of file
 --- Telegram-Orig/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java	2026-11-14 10:03:27.039149800 +0300
 +++ Telegram-SafeMode/TMessagesProj/src/main/java/org/telegram/ui/SettingsActivity.java	2026-11-14 10:21:00.908289700 +0300
 @@ -207,14 +207,18 @@
@@ -21088,8 +19239,582 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +    <string name="builtin_proxy_logs_tab_all">All</string>
  </resources>
 \ No newline at end of file
+--- Telegram-Orig/TMessagesProj/src/main/java/org/telegram/messenger/GitHubUpdateController.java	1970-01-01 03:00:00.000000000 +0300
++++ Telegram-SafeMode/TMessagesProj/src/main/java/org/telegram/messenger/GitHubUpdateController.java	2026-11-14 10:21:01.490425300 +0300
+@@ -0,0 +1,570 @@
++package org.telegram.messenger;
++
++import android.app.Activity;
++import android.content.Context;
++import android.content.Intent;
++import android.net.Uri;
++import android.os.Build;
++import android.provider.Settings;
++import android.text.TextUtils;
++import android.widget.Toast;
++
++import androidx.core.content.FileProvider;
++
++import org.json.JSONArray;
++import org.json.JSONObject;
++import org.telegram.ui.ActionBar.AlertDialog;
++import org.telegram.ui.ActionBar.BaseFragment;
++import org.telegram.ui.Components.BulletinFactory;
++import org.telegram.ui.LaunchActivity;
++
++import java.io.BufferedReader;
++import java.io.File;
++import java.io.FileOutputStream;
++import java.io.InputStream;
++import java.io.InputStreamReader;
++import java.net.HttpURLConnection;
++import java.net.URL;
++
++public class GitHubUpdateController {
++
++    private static volatile GitHubUpdateController Instance;
++
++    public static GitHubUpdateController getInstance() {
++        GitHubUpdateController localInstance = Instance;
++        if (localInstance == null) {
++            synchronized (GitHubUpdateController.class) {
++                localInstance = Instance;
++                if (localInstance == null) {
++                    Instance = localInstance = new GitHubUpdateController();
++                }
++            }
++        }
++        return localInstance;
++    }
++
++    private GitHubUpdateController() {}
++
++    // Конфигурация GitHub репозитория по умолчанию
++    public static final String GITHUB_OWNER = "sas152ana";
++    public static final String GITHUB_REPO = "Telegram-SafeMode";
++
++    private boolean isChecking = false;
++    private boolean isDownloading = false;
++    private File pendingApkFile = null;
++
++    public static class UpdateInfo {
++        public String tagName;
++        public String title;
++        public String changelog;
++        public String apkUrl;
++        public String apkName;
++        public long apkSize;
++    }
++
++    /**
++     * Фоновая проверка обновлений (вызывается авто-таймером или сервисом).
++     * Строго соблюдает Stealth Guard: в безопасном режиме не показывает диалоги,
++     * если выключен тумблер updates_notify_in_safe.
++     */
++    public void checkUpdatesBackground() {
++        int currentAccount = UserConfig.selectedAccount;
++        SecretModeController smc = SecretModeController.getInstance(currentAccount);
++
++        if (!smc.isAutoCheckUpdatesEnabled()) {
++            return;
++        }
++
++        // Stealth Guard: если безопасный режим и уведомления не разрешены — не беспокоим пользователя
++        if (!smc.isSecretModeActive && !smc.isUpdatesNotifyInSafe()) {
++            if (BuildVars.LOGS_ENABLED) {
++                FileLog.d("GitHubUpdateController: Stealth Guard active -> update alert suppressed in Safe Mode.");
++            }
++            return;
++        }
++
++        fetchLatestRelease((info, error) -> {
++            if (info != null && isNewVersion(info.tagName + " " + info.title, BuildVars.BUILD_VERSION_STRING)) {
++                BaseFragment lastFragment = LaunchActivity.getLastFragment();
++                if (lastFragment != null && lastFragment.getParentActivity() != null) {
++                    showUpdateDialog(lastFragment.getParentActivity(), lastFragment, info);
++                }
++            }
++        });
++    }
++
++    /**
++     * Ручная проверка из экрана SafeModeSettingsActivity.
++     */
++    public void checkUpdatesManual(Context context, BaseFragment fragment) {
++        if (isChecking || context == null) {
++            return;
++        }
++        isChecking = true;
++
++        AlertDialog progressDialog = new AlertDialog(context, AlertDialog.ALERT_TYPE_SPINNER);
++        progressDialog.setMessage(LocaleController.getString("SafeModeCheckUpdatesChecking", R.string.SafeModeCheckUpdatesChecking));
++        progressDialog.setCanceledOnTouchOutside(false);
++        progressDialog.show();
++
++        fetchLatestRelease((info, error) -> {
++            isChecking = false;
++            try {
++                progressDialog.dismiss();
++            } catch (Exception ignore) {}
++
++            if (info != null) {
++                if (isNewVersion(info.tagName + " " + info.title, BuildVars.BUILD_VERSION_STRING)) {
++                    showUpdateDialog(context, fragment, info);
++                } else {
++                    String currentVer = "v" + BuildVars.BUILD_VERSION_STRING;
++                    String msg = LocaleController.formatString("SafeModeUpdateNoNew", R.string.SafeModeUpdateNoNew, currentVer);
++                    if (fragment != null) {
++                        BulletinFactory.of(fragment).createSimpleBulletin(R.raw.contact_check, msg).show();
++                    } else {
++                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show();
++                    }
++                }
++            } else {
++                String errMsg = error != null ? error : "Unknown error";
++                String msg = LocaleController.formatString("SafeModeUpdateCheckError", R.string.SafeModeUpdateCheckError, errMsg);
++                if (fragment != null) {
++                    BulletinFactory.of(fragment).createErrorBulletin(msg).show();
++                } else {
++                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show();
++                }
++            }
++        });
++    }
++
++    /**
++     * Запрос к GitHub Releases API.
++     */
++    public interface ReleaseCallback {
++        void onResult(UpdateInfo info, String error);
++    }
++
++    private void fetchLatestRelease(ReleaseCallback callback) {
++        Utilities.globalQueue.postRunnable(() -> {
++            HttpURLConnection conn = null;
++            try {
++                String urlStr = "https://api.github.com/repos/" + GITHUB_OWNER + "/" + GITHUB_REPO + "/releases/latest";
++                URL url = new URL(urlStr);
++                conn = (HttpURLConnection) url.openConnection();
++                conn.setRequestMethod("GET");
++                conn.setConnectTimeout(8000);
++                conn.setReadTimeout(10000);
++                conn.setRequestProperty("Accept", "application/vnd.github.v3+json");
++                // GitHub API требует наличие User-Agent
++                conn.setRequestProperty("User-Agent", "Telegram-SafeMode/" + BuildVars.BUILD_VERSION_STRING);
++
++                int code = conn.getResponseCode();
++                if (code == 200) {
++                    BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream()));
++                    StringBuilder sb = new StringBuilder();
++                    String line;
++                    while ((line = reader.readLine()) != null) {
++                        sb.append(line).append("\n");
++                    }
++                    reader.close();
++
++                    JSONObject json = new JSONObject(sb.toString());
++                    UpdateInfo info = new UpdateInfo();
++                    info.tagName = json.optString("tag_name", "");
++                    info.title = json.optString("name", info.tagName);
++                    info.changelog = json.optString("body", "");
++
++                    JSONArray assets = json.optJSONArray("assets");
++                    if (assets != null) {
++                        for (int i = 0; i < assets.length(); i++) {
++                            JSONObject asset = assets.getJSONObject(i);
++                            String name = asset.optString("name", "");
++                            if (name.toLowerCase().endsWith(".apk")) {
++                                info.apkName = name;
++                                info.apkUrl = asset.optString("browser_download_url", "");
++                                info.apkSize = asset.optLong("size", 0);
++                                break;
++                            }
++                        }
++                    }
++
++                    AndroidUtilities.runOnUIThread(() -> callback.onResult(info, null));
++                } else {
++                    String err = "HTTP " + code;
++                    AndroidUtilities.runOnUIThread(() -> callback.onResult(null, err));
++                }
++            } catch (Exception e) {
++                FileLog.e(e);
++                String err = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
++                AndroidUtilities.runOnUIThread(() -> callback.onResult(null, err));
++            } finally {
++                if (conn != null) {
++                    try {
++                        conn.disconnect();
++                    } catch (Exception ignore) {}
++                }
++            }
++        });
++    }
++
++    /**
++     * Сравнение версий с поддержкой любых префиксов (Release_13.0.3, v13.0.3)
++     * и номеров сборок в скобках: (7237) > (7183).
++     */
++    public static boolean isNewVersion(String releaseString, String currentVersion) {
++        if (TextUtils.isEmpty(releaseString) || TextUtils.isEmpty(currentVersion)) {
++            return false;
++        }
++        try {
++            int[] rParts = parseVersionNumbers(releaseString);
++            int[] cParts = parseVersionNumbers(currentVersion);
++
++            int len = Math.max(rParts.length, cParts.length);
++            for (int i = 0; i < len; i++) {
++                int r = i < rParts.length ? rParts[i] : 0;
++                int c = i < cParts.length ? cParts[i] : 0;
++                if (r > c) return true;
++                if (r < c) return false;
++            }
++
++            // Если основные версии совпали (например, 13.1.1 == 13.1.1), сравниваем сборку в скобках: (7237) > (7183)
++            int rBuild = parseBuildNumber(releaseString);
++            int cBuild = parseBuildNumber(currentVersion);
++            if (rBuild > 0 && cBuild > 0) {
++                return rBuild > cBuild;
++            }
++        } catch (Exception e) {
++            FileLog.e(e);
++        }
++        return false;
++    }
++
++    private static int[] parseVersionNumbers(String str) {
++        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)(?:\\.(\\d+))+").matcher(str);
++        if (m.find()) {
++            String[] parts = m.group(0).split("\\.");
++            int[] res = new int[parts.length];
++            for (int i = 0; i < parts.length; i++) {
++                res[i] = Utilities.parseInt(parts[i]);
++            }
++            return res;
++        }
++        return new int[0];
++    }
++
++    private static int parseBuildNumber(String str) {
++        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\((\\d+)\\)").matcher(str);
++        if (m.find()) {
++            return Utilities.parseInt(m.group(1));
++        }
++        return 0;
++    }
++
++    /**
++     * Возвращает директорию для обновлений приложения.
++     */
++    public static File getUpdatesDir(Context context) {
++        File dir = context.getExternalFilesDir(null);
++        if (dir != null) {
++            dir = new File(dir, "updates");
++        }
++        if (dir == null || (!dir.exists() && !dir.mkdirs())) {
++            dir = new File(context.getFilesDir(), "updates");
++        }
++        if (!dir.exists()) {
++            dir.mkdirs();
++        }
++        return dir;
++    }
++
++    /**
++     * Проверяет, был ли APK уже скачан ранее и не повреждён ли он.
++     */
++    public static File getDownloadedApkFile(Context context, UpdateInfo info) {
++        if (context == null || info == null || TextUtils.isEmpty(info.apkName)) {
++            return null;
++        }
++        File updatesDir = getUpdatesDir(context);
++        File targetFile = new File(updatesDir, info.apkName);
++        if (targetFile.exists() && targetFile.length() > 0) {
++            // Проверка по размеру
++            if (info.apkSize > 0 && targetFile.length() != info.apkSize) {
++                return null;
++            }
++            // Проверка целостности APK парсером системы
++            try {
++                android.content.pm.PackageInfo packageInfo = context.getPackageManager().getPackageArchiveInfo(targetFile.getAbsolutePath(), 0);
++                if (packageInfo != null) {
++                    return targetFile;
++                }
++            } catch (Exception ignore) {}
++        }
++        return null;
++    }
++
++    /**
++     * Диалог подтверждения обновления.
++     */
++    private void showUpdateDialog(Context context, BaseFragment fragment, UpdateInfo info) {
++        if (context == null || info == null) {
++            return;
++        }
++
++        File readyApk = getDownloadedApkFile(context, info);
++
++        AlertDialog.Builder builder = new AlertDialog.Builder(context);
++        String displayVersion = !TextUtils.isEmpty(info.title) ? info.title : info.tagName;
++        builder.setTitle(LocaleController.formatString("SafeModeUpdateDialogTitle", R.string.SafeModeUpdateDialogTitle, displayVersion));
++
++        String changelog = TextUtils.isEmpty(info.changelog) ? "" : info.changelog;
++        builder.setMessage(changelog);
++
++        String positiveText = readyApk != null
++                ? LocaleController.getString("SafeModeUpdateInstallBtn", R.string.SafeModeUpdateInstallBtn)
++                : LocaleController.getString("SafeModeUpdateBtn", R.string.SafeModeUpdateBtn);
++
++        builder.setPositiveButton(positiveText, (dialog, which) -> {
++            if (readyApk != null) {
++                installApk(context, readyApk);
++                return;
++            }
++            if (TextUtils.isEmpty(info.apkUrl)) {
++                Toast.makeText(context, "APK not found in release assets", Toast.LENGTH_SHORT).show();
++                return;
++            }
++            startDownloadApk(context, fragment, info);
++        });
++
++        builder.setNegativeButton(LocaleController.getString("SafeModeLater", R.string.SafeModeLater), null);
++        builder.show();
++    }
++
++    /**
++     * Скачивание APK с прогресс-баром и защитой от повторной загрузки.
++     */
++    private void startDownloadApk(Context context, BaseFragment fragment, UpdateInfo info) {
++        if (isDownloading) {
++            return;
++        }
++
++        // Если файл уже скачан — сразу ставим
++        File readyApk = getDownloadedApkFile(context, info);
++        if (readyApk != null) {
++            installApk(context, readyApk);
++            return;
++        }
++
++        isDownloading = true;
++
++        AlertDialog progressDialog = new AlertDialog(context, AlertDialog.ALERT_TYPE_MESSAGE);
++        progressDialog.setTitle(LocaleController.getString("SafeModeUpdateDownloading", R.string.SafeModeUpdateDownloading));
++        progressDialog.setMessage(LocaleController.formatString("SafeModeUpdateDownloadProgress", R.string.SafeModeUpdateDownloadProgress, "0 MB", AndroidUtilities.formatFileSize(info.apkSize), 0));
++        progressDialog.setCanceledOnTouchOutside(false);
++        progressDialog.setCancelable(false);
++        progressDialog.show();
++
++        Utilities.globalQueue.postRunnable(() -> {
++            HttpURLConnection conn = null;
++            InputStream in = null;
++            FileOutputStream out = null;
++            try {
++                File updatesDir = getUpdatesDir(ApplicationLoader.applicationContext);
++                String filename = TextUtils.isEmpty(info.apkName) ? "update.apk" : info.apkName;
++
++                // Удаляем старые версии APK, чтобы не забивать память телефона по 70 МБ
++                File[] oldFiles = updatesDir.listFiles();
++                if (oldFiles != null) {
++                    for (File oldFile : oldFiles) {
++                        if (oldFile != null && oldFile.exists()) {
++                            oldFile.delete();
++                        }
++                    }
++                }
++
++                File targetFile = new File(updatesDir, filename);
++
++                URL url = new URL(info.apkUrl);
++                conn = (HttpURLConnection) url.openConnection();
++                conn.setConnectTimeout(15000);
++                conn.setReadTimeout(30000);
++                conn.setInstanceFollowRedirects(true);
++                conn.setRequestProperty("User-Agent", "Telegram-SafeMode/" + BuildVars.BUILD_VERSION_STRING);
++
++                int responseCode = conn.getResponseCode();
++                // Обработка 301/302 редиректов с GitHub на AWS S3
++                if (responseCode == HttpURLConnection.HTTP_MOVED_TEMP || responseCode == HttpURLConnection.HTTP_MOVED_PERM || responseCode == 307 || responseCode == 308) {
++                    String newUrl = conn.getHeaderField("Location");
++                    conn.disconnect();
++                    url = new URL(newUrl);
++                    conn = (HttpURLConnection) url.openConnection();
++                    conn.setConnectTimeout(15000);
++                    conn.setReadTimeout(30000);
++                    conn.setRequestProperty("User-Agent", "Telegram-SafeMode/" + BuildVars.BUILD_VERSION_STRING);
++                }
++
++                long totalBytes = conn.getContentLength();
++                if (totalBytes <= 0) {
++                    totalBytes = info.apkSize;
++                }
++
++                in = conn.getInputStream();
++                out = new FileOutputStream(targetFile);
++
++                byte[] buffer = new byte[8192];
++                long downloadedBytes = 0;
++                long lastProgressTime = 0;
++                int read;
++
++                while ((read = in.read(buffer)) != -1) {
++                    out.write(buffer, 0, read);
++                    downloadedBytes += read;
++
++                    long now = System.currentTimeMillis();
++                    if (now - lastProgressTime > 250) {
++                        lastProgressTime = now;
++                        long curDownloaded = downloadedBytes;
++                        long curTotal = totalBytes;
++                        int percent = curTotal > 0 ? (int) ((curDownloaded * 100) / curTotal) : 0;
++
++                        AndroidUtilities.runOnUIThread(() -> {
++                            try {
++                                progressDialog.setMessage(LocaleController.formatString(
++                                        "SafeModeUpdateDownloadProgress",
++                                        R.string.SafeModeUpdateDownloadProgress,
++                                        AndroidUtilities.formatFileSize(curDownloaded),
++                                        AndroidUtilities.formatFileSize(curTotal),
++                                        percent
++                                ));
++                            } catch (Exception ignore) {}
++                        });
++                    }
++                }
++
++                out.flush();
++
++                AndroidUtilities.runOnUIThread(() -> {
++                    isDownloading = false;
++                    try {
++                        progressDialog.dismiss();
++                    } catch (Exception ignore) {}
++
++                    installApk(context, targetFile);
++                });
++
++            } catch (Exception e) {
++                FileLog.e(e);
++                AndroidUtilities.runOnUIThread(() -> {
++                    isDownloading = false;
++                    try {
++                        progressDialog.dismiss();
++                    } catch (Exception ignore) {}
++                    Toast.makeText(context, LocaleController.getString("SafeModeUpdateCheckError", R.string.SafeModeUpdateCheckError), Toast.LENGTH_SHORT).show();
++                });
++            } finally {
++                try {
++                    if (in != null) in.close();
++                } catch (Exception ignore) {}
++                try {
++                    if (out != null) out.close();
++                } catch (Exception ignore) {}
++                if (conn != null) {
++                    try {
++                        conn.disconnect();
++                    } catch (Exception ignore) {}
++                }
++            }
++        });
++    }
++
++    /**
++     * Проверка разрешений и запуск установки APK.
++     */
++    public void installApk(Context context, File apkFile) {
++        if (context == null || apkFile == null || !apkFile.exists()) {
++            return;
++        }
++
++        // Android 8.0+ (API 26+) требует разрешение REQUEST_INSTALL_PACKAGES
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
++            boolean canInstall = context.getPackageManager().canRequestPackageInstalls();
++            if (!canInstall) {
++                pendingApkFile = apkFile;
++                showPermissionDialog(context);
++                return;
++            }
++        }
++
++        launchInstallIntent(context, apkFile);
++    }
++
++    /**
++     * Диалог запроса разрешения на установку из неизвестных источников.
++     */
++    private void showPermissionDialog(Context context) {
++        AlertDialog.Builder builder = new AlertDialog.Builder(context);
++        builder.setTitle(LocaleController.getString("SafeModeUpdatePermissionTitle", R.string.SafeModeUpdatePermissionTitle));
++        builder.setMessage(LocaleController.getString("SafeModeUpdatePermissionText", R.string.SafeModeUpdatePermissionText));
++
++        builder.setPositiveButton(LocaleController.getString("SafeModeUpdateOpenSettings", R.string.SafeModeUpdateOpenSettings), (dialog, which) -> {
++            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
++                try {
++                    Intent intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES);
++                    intent.setData(Uri.parse("package:" + context.getPackageName()));
++                    if (!(context instanceof Activity)) {
++                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
++                    }
++                    context.startActivity(intent);
++                } catch (Exception e) {
++                    FileLog.e(e);
++                    try {
++                        context.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES));
++                    } catch (Exception ignore) {}
++                }
++            }
++        });
++
++        builder.setNegativeButton(LocaleController.getString("Cancel", R.string.Cancel), (dialog, which) -> {
++            pendingApkFile = null;
++        });
++
++        builder.show();
++    }
++
++    /**
++     * Проверка отложенной установки при возвращении в LaunchActivity.
++     */
++    public void checkPendingInstall(Activity activity) {
++        if (activity == null || pendingApkFile == null) {
++            return;
++        }
++
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
++            if (activity.getPackageManager().canRequestPackageInstalls()) {
++                File file = pendingApkFile;
++                pendingApkFile = null;
++                launchInstallIntent(activity, file);
++            }
++        }
++    }
++
++    /**
++     * Запуск системного PackageInstaller через FileProvider.
++     */
++    private void launchInstallIntent(Context context, File apkFile) {
++        try {
++            Intent intent = new Intent(Intent.ACTION_VIEW);
++            Uri apkUri = FileProvider.getUriForFile(
++                    context,
++                    ApplicationLoader.getApplicationId() + ".provider",
++                    apkFile
++            );
++
++            intent.setDataAndType(apkUri, "application/vnd.android.package-archive");
++            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
++            context.startActivity(intent);
++        } catch (Exception e) {
++            FileLog.e("Failed to launch APK installation intent", e);
++            Toast.makeText(context, "Failed to launch package installer: " + e.getMessage(), Toast.LENGTH_LONG).show();
++        }
++    }
++}
+\ No newline at end of file
 --- Telegram-Orig/TMessagesProj/src/main/java/org/telegram/messenger/SecretModeController.java	1970-01-01 03:00:00.000000000 +0300
-+++ Telegram-SafeMode/TMessagesProj/src/main/java/org/telegram/messenger/SecretModeController.java	2026-11-15 10:03:20.966128800 +0300
++++ Telegram-SafeMode/TMessagesProj/src/main/java/org/telegram/messenger/SecretModeController.java	2026-11-29 18:45:31.354450300 +0300
 @@ -0,0 +1,1412 @@
 +package org.telegram.messenger;
 +
@@ -22043,7 +20768,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +    }
 +
 +    public boolean isBuiltinProxyAutoEnabled() {
-+        return prefs.getBoolean("builtin_proxy_auto", true);
++        return prefs.getBoolean("builtin_proxy_auto", false);
 +    }
 +
 +    public void setBuiltinProxyAutoEnabled(boolean value) {
@@ -22051,7 +20776,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +    }
 +
 +    public boolean isBuiltinProxyUserDisabled() {
-+        return prefs.getBoolean("builtin_proxy_user_disabled", false);
++        return prefs.getBoolean("builtin_proxy_user_disabled", true);
 +    }
 +
 +    public void setBuiltinProxyUserDisabled(boolean value) {
@@ -22503,3 +21228,1227 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +    }
 +    // Safemode end
 +}
+--- Telegram-Orig/TMessagesProj/src/main/java/org/telegram/messenger/WsProxyController.java	1970-01-01 03:00:00.000000000 +0300
++++ Telegram-SafeMode/TMessagesProj/src/main/java/org/telegram/messenger/WsProxyController.java	2026-11-29 18:46:03.790267900 +0300
+@@ -0,0 +1,447 @@
++package org.telegram.messenger;
++
++import android.content.Context;
++import android.content.SharedPreferences;
++import android.os.SystemClock;
++import android.text.TextUtils;
++
++import com.sun.jna.Library;
++import com.sun.jna.Native;
++import com.sun.jna.Pointer;
++
++import org.telegram.utils.proxy.ProxySettings;
++import org.telegram.tgnet.ConnectionsManager;
++
++import java.io.BufferedReader;
++import java.io.InputStreamReader;
++import java.net.HttpURLConnection;
++import java.net.InetSocketAddress;
++import java.net.ServerSocket;
++import java.net.URL;
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.List;
++
++public class WsProxyController {
++
++    public interface ProxyLibrary extends Library {
++        int StartProxy(String host, int port, String dcIps, String secret, int verbose);
++        int StopProxy();
++        void SetPoolSize(int size);
++        void SetCfProxyCacheDir(String cacheDir);
++        void SetCfProxyConfig(int enabled, int priority, String userDomain);
++        void SetSecret(String secret);
++        Pointer GetSecretWithPrefix();
++        Pointer GetStats();
++        void FreeString(Pointer p);
++    }
++
++    private static ProxyLibrary getLibrary() {
++        return Native.load("tgwsproxy", ProxyLibrary.class);
++    }
++
++    private static volatile WsProxyController[] Instance = new WsProxyController[UserConfig.MAX_ACCOUNT_COUNT];
++
++    private final int currentAccount;
++    private static volatile boolean isRunning = false;
++    private static volatile boolean isStarting = false;
++
++    private final List<String> logsBuffer = Collections.synchronizedList(new ArrayList<>());
++    private Process logcatProcess;
++    private Thread logcatThread;
++
++    private static final long BLOCK_CHECK_DELAY_MS = 6000;
++    private long connectingStartTime = 0;
++    private boolean watchdogScheduled = false;
++
++    public static WsProxyController getInstance(int num) {
++        WsProxyController localInstance = Instance[num];
++        if (localInstance == null) {
++            synchronized (WsProxyController.class) {
++                localInstance = Instance[num];
++                if (localInstance == null) {
++                    Instance[num] = localInstance = new WsProxyController(num);
++                }
++            }
++        }
++        return localInstance;
++    }
++
++    private WsProxyController(int account) {
++        this.currentAccount = account;
++    }
++
++    public boolean isRunning() {
++        return isRunning;
++    }
++
++    public synchronized boolean start() {
++        SecretModeController smc = SecretModeController.getInstance(currentAccount);
++        if (smc.isBuiltinProxyUserDisabled()) {
++            if (BuildVars.LOGS_ENABLED) {
++                FileLog.d("WsProxy: start aborted because proxy is disabled by user.");
++            }
++            return false;
++        }
++        if (isRunning || isStarting) {
++            return true;
++        }
++        isStarting = true;
++
++        final int port = smc.getBuiltinProxyPort();
++        final String bindIp = "127.0.0.1";
++        final String secret = smc.getBuiltinProxySecret();
++        final int poolSize = smc.getBuiltinProxyPoolSize();
++        final boolean cfEnabled = smc.isBuiltinProxyCfEnabled();
++        final String cfDomain = smc.getBuiltinProxyCustomDomain();
++
++        Utilities.globalQueue.postRunnable(() -> {
++            try {
++                Context context = ApplicationLoader.applicationContext;
++                ProxyLibrary lib = getLibrary();
++
++                // Safemode: Clamp pool size between 2 and 16 (default 4)
++                lib.SetPoolSize(poolSize > 0 ? poolSize : 4);
++
++                // Safemode: Pass app storage path for cfproxy.rs domain cache
++                String cacheDir = context.getFilesDir().getAbsolutePath();
++                lib.SetCfProxyCacheDir(cacheDir);
++
++                // Safemode: CF config - pass empty domain for auto-balancer with 20+ built-in domains
++                String domainParam = (cfEnabled && cfDomain != null) ? cfDomain.trim() : "";
++                lib.SetCfProxyConfig(cfEnabled ? 1 : 0, 1, domainParam);
++
++                // Safemode: Pass empty string for dcIps to enable full automatic CF balancing (ProxyController.kt parity)
++                String defaultDcIps = "";
++                try {
++                    Thread.sleep(150);
++                } catch (Throwable ignore) {}
++                int res = lib.StartProxy(bindIp, port, defaultDcIps, secret, 1);
++                if (res == 0 || res == -1) { // 0 = запущен, -1 = уже работает
++                    isRunning = true;
++                    isStarting = false;
++                    startLogcatReader();
++
++                    AndroidUtilities.runOnUIThread(() -> {
++                        syncBuiltinProxyInfo(bindIp, port, "dd" + secret);
++                        applyCurrentProxySettings(currentAccount);
++                        NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.proxySettingsChanged);
++                    });
++                } else {
++                    FileLog.e("WsProxy: StartProxy failed with code " + res);
++                    isStarting = false;
++                    AndroidUtilities.runOnUIThread(() -> {
++                        NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.proxySettingsChanged);
++                    });
++                }
++            } catch (Throwable e) {
++                FileLog.e("WsProxy: Failed to start native proxy", e);
++                isStarting = false;
++                AndroidUtilities.runOnUIThread(() -> {
++                    NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.proxySettingsChanged);
++                    if (ApplicationLoader.applicationContext != null) {
++                        android.widget.Toast.makeText(ApplicationLoader.applicationContext, "libtgwsproxy.so не найдена для архитектуры этого устройства/эмулятора", android.widget.Toast.LENGTH_LONG).show();
++                    }
++                });
++            }
++        });
++        return true;
++    }
++
++    // Safemode: Centralized network routing logic for built-in and external proxies
++    public static void applyCurrentProxySettings(int account) {
++        SecretModeController smc = SecretModeController.getInstance(account);
++        WsProxyController ws = getInstance(account);
++        SharedPreferences preferences = MessagesController.getGlobalMainSettings();
++        boolean uiProxyEnabled = preferences.getBoolean("proxy_enabled", false);
++
++        if (smc.isBuiltinProxyActive() && ws.isRunning()) {
++            // Priority 1: Built-in proxy is active AND running -> route via 127.0.0.1
++            int port = smc.getBuiltinProxyPort();
++            String secret = smc.getBuiltinProxySecret();
++            ProxySettings builtinSettings = ProxySettings.builder()
++                    .setType(ProxySettings.Type.MTPROTO)
++                    .setAddress("127.0.0.1")
++                    .setPort(port)
++                    .setSecret("dd" + secret)
++                    .build();
++            ConnectionsManager.setProxySettings(true, builtinSettings);
++            ConnectionsManager.getInstance(account).resumeNetworkMaybe();
++        } else if (uiProxyEnabled && SharedConfig.currentProxy != null && SharedConfig.currentProxy.settings != null) {
++            // Priority 2: Built-in proxy is disabled, but external proxy toggle is enabled
++            String addr = SharedConfig.currentProxy.settings.getAddress();
++            if (!"127.0.0.1".equals(addr)) {
++                ConnectionsManager.setProxySettings(true, SharedConfig.currentProxy.settings);
++                ConnectionsManager.getInstance(account).resumeNetworkMaybe();
++            } else {
++                // If currentProxy was pointing to 127.0.0.1, find first non-local proxy if any
++                SharedConfig.ProxyInfo external = null;
++                for (int a = 0; a < SharedConfig.proxyList.size(); a++) {
++                    SharedConfig.ProxyInfo p = SharedConfig.proxyList.get(a);
++                    if (p != null && p.settings != null && !"127.0.0.1".equals(p.settings.getAddress())) {
++                        external = p;
++                        break;
++                    }
++                }
++                if (external != null) {
++                    SharedConfig.currentProxy = external;
++                    ConnectionsManager.setProxySettings(true, external.settings);
++                    ConnectionsManager.getInstance(account).resumeNetworkMaybe();
++                } else {
++                    ConnectionsManager.setProxySettings(false, null);
++                    ConnectionsManager.getInstance(account).resumeNetworkMaybe();
++                }
++            }
++        } else {
++            // Priority 3: Both are disabled -> direct connection
++            ConnectionsManager.setProxySettings(false, null);
++            ConnectionsManager.getInstance(account).resumeNetworkMaybe();
++        }
++    }
++
++    // Safemode: Ensure single 127.0.0.1 entry exists in proxy list and update its port/secret dynamically without duplicates
++    public void syncBuiltinProxyInfo(String ip, int port, String secret) {
++        SharedConfig.loadProxyList();
++        SharedConfig.ProxyInfo found = null;
++
++        for (int a = SharedConfig.proxyList.size() - 1; a >= 0; a--) {
++            SharedConfig.ProxyInfo info = SharedConfig.proxyList.get(a);
++            if (info != null && info.settings != null && "127.0.0.1".equals(info.settings.getAddress())) {
++                if (found == null) {
++                    found = info;
++                } else {
++                    SharedConfig.proxyList.remove(a);
++                }
++            }
++        }
++
++        ProxySettings proxySettings = ProxySettings.builder()
++                .setType(ProxySettings.Type.MTPROTO)
++                .setAddress(ip)
++                .setPort(port)
++                .setSecret(secret)
++                .build();
++
++        if (found == null) {
++            found = new SharedConfig.ProxyInfo(proxySettings);
++            SharedConfig.addProxy(found);
++        } else {
++            found.settings = proxySettings;
++            SharedConfig.saveProxyList();
++        }
++
++        SecretModeController smc = SecretModeController.getInstance(currentAccount);
++        if (smc.isBuiltinProxyActive()) {
++            SharedConfig.currentProxy = found;
++        }
++
++        SharedPreferences preferences = MessagesController.getGlobalMainSettings();
++        SharedPreferences.Editor editor = preferences.edit();
++        found.settings.toSharedPreferences(editor);
++        editor.apply();
++
++        // Apply settings according to priority
++        applyCurrentProxySettings(currentAccount);
++    }
++
++    public synchronized void stop() {
++        if (!isRunning && !isStarting) {
++            applyCurrentProxySettings(currentAccount);
++            return;
++        }
++        isRunning = false;
++        isStarting = false;
++        stopLogcatReader();
++
++        // Immediately switch Telegram network so it doesn't try connecting to stopped local socket
++        applyCurrentProxySettings(currentAccount);
++
++        Utilities.globalQueue.postRunnable(() -> {
++            try {
++                getLibrary().StopProxy();
++            } catch (Throwable e) {
++                FileLog.e("WsProxy: StopProxy failed", e);
++            }
++            AndroidUtilities.runOnUIThread(() -> {
++                NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.proxySettingsChanged);
++            });
++        });
++    }
++
++    public void restart() {
++        Utilities.globalQueue.postRunnable(() -> {
++            try {
++                getLibrary().StopProxy();
++            } catch (Throwable ignore) {}
++            isRunning = false;
++            isStarting = false;
++            // Safemode: Small pause to allow native sockets to completely unbind before restarting with new secret
++            AndroidUtilities.runOnUIThread(this::start, 150);
++        });
++    }
++
++    public void applyProxyToTelegram(String ip, int port, String secret) {
++        SharedConfig.loadProxyList();
++        for (int a = SharedConfig.proxyList.size() - 1; a >= 0; a--) {
++            SharedConfig.ProxyInfo info = SharedConfig.proxyList.get(a);
++            if (info != null && info.settings != null && "127.0.0.1".equals(info.settings.getAddress())) {
++                SharedConfig.proxyList.remove(a);
++            }
++        }
++
++        ProxySettings proxySettings = ProxySettings.builder()
++                .setType(ProxySettings.Type.MTPROTO)
++                .setAddress(ip)
++                .setPort(port)
++                .setSecret(secret)
++                .build();
++        SharedConfig.ProxyInfo found = new SharedConfig.ProxyInfo(proxySettings);
++        SharedConfig.addProxy(found);
++        SharedConfig.currentProxy = found;
++
++        SharedPreferences preferences = MessagesController.getGlobalMainSettings();
++        SharedPreferences.Editor editor = preferences.edit();
++        editor.putBoolean("proxy_enabled", true);
++        found.settings.toSharedPreferences(editor);
++        editor.apply();
++
++        ConnectionsManager.setProxySettings(true, found.settings);
++    }
++
++    public void removeProxyFromTelegram() {
++        SharedPreferences preferences = MessagesController.getGlobalMainSettings();
++        preferences.edit().putBoolean("proxy_enabled", false).apply();
++        applyCurrentProxySettings(currentAccount);
++    }
++
++    public void onConnectionStateChanged(int state) {
++        // Safemode: Автозапуск по таймеру отключен, чтобы исключить паразитное включение без интернета
++        connectingStartTime = 0;
++        watchdogScheduled = false;
++        AndroidUtilities.cancelRunOnUIThread(watchdogRunnable);
++    }
++
++    private final Runnable watchdogRunnable = new Runnable() {
++        @Override
++        public void run() {
++            connectingStartTime = 0;
++            watchdogScheduled = false;
++        }
++    };
++
++    private long lastStallCheckTime = 0;
++
++    public void checkStalledTransfer() {
++        if (!isRunning) {
++            return;
++        }
++        long now = SystemClock.elapsedRealtime();
++        if (now - lastStallCheckTime > 1000) {
++            lastStallCheckTime = now;
++            ConnectionsManager cm = ConnectionsManager.getInstance(currentAccount);
++            int dc = cm.getCurrentDatacenterId();
++            for (int i = 0; i < 4; i++) {
++                cm.discardConnection(dc, ConnectionsManager.ConnectionTypeUpload | (i << 16));
++            }
++            cm.discardConnection(dc, ConnectionsManager.ConnectionTypeUpload);
++            cm.resumeNetworkMaybe();
++        }
++    }
++
++    private boolean checkGeneralInternetAccess() {
++        try {
++            URL url = new URL("https://connectivitycheck.gstatic.com/generate_204");
++            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
++            conn.setConnectTimeout(3000);
++            conn.setReadTimeout(3000);
++            conn.setRequestMethod("GET");
++            conn.setUseCaches(false);
++            int code = conn.getResponseCode();
++            conn.disconnect();
++            return (code == 204 || code == 200);
++        } catch (Throwable ignore) {
++            try {
++                URL url = new URL("https://1.1.1.1");
++                HttpURLConnection conn = (HttpURLConnection) url.openConnection();
++                conn.setConnectTimeout(3000);
++                conn.setReadTimeout(3000);
++                int code = conn.getResponseCode();
++                conn.disconnect();
++                return code > 0;
++            } catch (Throwable e) {
++                return false;
++            }
++        }
++    }
++
++    private boolean isPortAvailable(String bindIp, int port) {
++        try (ServerSocket socket = new ServerSocket()) {
++            socket.setReuseAddress(true);
++            socket.bind(new InetSocketAddress(bindIp, port));
++            return true;
++        } catch (Throwable e) {
++            return false;
++        }
++    }
++
++    public String getStatsString() {
++        if (!isRunning) return null;
++        try {
++            ProxyLibrary lib = getLibrary();
++            Pointer ptr = lib.GetStats();
++            if (ptr != null) {
++                String str = ptr.getString(0);
++                lib.FreeString(ptr);
++                return str;
++            }
++        } catch (Throwable ignore) {}
++        return null;
++    }
++
++    public List<String> getLogs() {
++        synchronized (logsBuffer) {
++            return new ArrayList<>(logsBuffer);
++        }
++    }
++
++    public void clearLogs() {
++        synchronized (logsBuffer) {
++            logsBuffer.clear();
++        }
++    }
++
++    private void startLogcatReader() {
++        stopLogcatReader();
++        logcatThread = new Thread(() -> {
++            try {
++                ProcessBuilder pb = new ProcessBuilder("logcat", "-v", "time", "-s", "TgWsProxy:V");
++                pb.redirectErrorStream(true);
++                logcatProcess = pb.start();
++                try (BufferedReader reader = new BufferedReader(new InputStreamReader(logcatProcess.getInputStream()))) {
++                    String line;
++                    while (isRunning && (line = reader.readLine()) != null) {
++                        synchronized (logsBuffer) {
++                            if (logsBuffer.size() > 200) {
++                                logsBuffer.remove(0);
++                            }
++                            logsBuffer.add(line);
++                        }
++                    }
++                }
++            } catch (Throwable e) {
++                FileLog.e("WsProxy: Failed to read logcat", e);
++            }
++        }, "WsProxyLogReader");
++        logcatThread.start();
++    }
++
++    private void stopLogcatReader() {
++        if (logcatProcess != null) {
++            try {
++                logcatProcess.destroy();
++            } catch (Throwable ignore) {}
++            logcatProcess = null;
++        }
++        logcatThread = null;
++    }
++}
+\ No newline at end of file
+--- Telegram-Orig/TMessagesProj/src/main/java/org/telegram/ui/SafeModeSettingsActivity.java	1970-01-01 03:00:00.000000000 +0300
++++ Telegram-SafeMode/TMessagesProj/src/main/java/org/telegram/ui/SafeModeSettingsActivity.java	2026-11-14 10:21:01.539455400 +0300
+@@ -0,0 +1,769 @@
++package org.telegram.ui;
++
++import android.content.Context;
++import android.graphics.PorterDuff;
++import android.graphics.PorterDuffColorFilter;
++import android.graphics.Typeface;
++import android.util.TypedValue;
++import android.view.Gravity;
++import android.view.View;
++import android.view.ViewGroup;
++import android.widget.FrameLayout;
++import android.widget.LinearLayout;
++import android.widget.ScrollView;
++import android.widget.TextView;
++import android.widget.Toast;
++
++import androidx.recyclerview.widget.LinearLayoutManager;
++import androidx.recyclerview.widget.RecyclerView;
++
++import org.telegram.messenger.AndroidUtilities;
++import org.telegram.messenger.BuildVars;
++import org.telegram.messenger.LocaleController;
++import org.telegram.messenger.NotificationCenter;
++import org.telegram.messenger.R;
++import org.telegram.messenger.SecretModeController;
++import org.telegram.messenger.Utilities;
++import org.telegram.messenger.WsProxyController;
++import org.telegram.ui.ActionBar.ActionBar;
++import org.telegram.ui.ActionBar.AlertDialog;
++import org.telegram.ui.ActionBar.BaseFragment;
++import org.telegram.ui.ActionBar.Theme;
++import org.telegram.ui.Cells.HeaderCell;
++import org.telegram.ui.Cells.ShadowSectionCell;
++import org.telegram.ui.Cells.TextCheckCell;
++import org.telegram.ui.Cells.TextSettingsCell;
++import org.telegram.ui.Components.BulletinFactory;
++import org.telegram.ui.Components.EditTextBoldCursor;
++import org.telegram.ui.Components.LayoutHelper;
++import org.telegram.ui.Components.RecyclerListView;
++
++import java.util.List;
++
++public class SafeModeSettingsActivity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate {
++
++    private ListAdapter listAdapter;
++    private RecyclerListView listView;
++
++    private int rowCount;
++
++    // Секция 1: Статус и доступ
++    private int statusHeaderRow;
++    private int statusRow;
++    private int passwordRow;
++    private int timerRow;
++    private int screenshotsRow;
++    private int hideRecentsRow;
++    private int statusSectionRow;
++
++    // Секция 2: Видимость и маскировка
++    private int visibilityHeaderRow;
++    private int hideSettingsRow;
++    private int hideFeedRow;
++    private int hideProxyRow;
++    private int visibilitySectionRow;
++
++    // Секция 3: Встроенный WS-прокси
++    private int proxyHeaderRow;
++    private int proxyEnableRow;
++    private int proxyAutoRow;
++    private int proxyCfRow;
++    private int proxySettingsRow;
++    private int proxyLogsRow;
++    private int proxySectionRow;
++
++    // Секция 4: Бэкап и перенос
++    private int backupHeaderRow;
++    private int exportBackupRow;
++    private int backupSectionRow;
++
++    // Секция 5: Обновления приложения и GitHub
++    private int updatesHeaderRow;
++    private int checkUpdatesRow;
++    private int autoCheckUpdatesRow;
++    private int updatesNotifyInSafeRow;
++    private int gitHubRow;
++    private int updatesSectionRow;
++
++    @Override
++    public boolean onFragmentCreate() {
++        super.onFragmentCreate();
++        getNotificationCenter().addObserver(this, NotificationCenter.secretModeUpdated);
++        getNotificationCenter().addObserver(this, NotificationCenter.proxySettingsChanged);
++        updateRows();
++        return true;
++    }
++
++    @Override
++    public void onFragmentDestroy() {
++        super.onFragmentDestroy();
++        getNotificationCenter().removeObserver(this, NotificationCenter.secretModeUpdated);
++        getNotificationCenter().removeObserver(this, NotificationCenter.proxySettingsChanged);
++    }
++
++    @Override
++    public View createView(Context context) {
++        actionBar.setBackButtonImage(R.drawable.ic_ab_back);
++        actionBar.setTitle(LocaleController.getString("SafeModeSettings", R.string.SafeModeSettings));
++        actionBar.setAllowOverlayTitle(true);
++        actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
++            @Override
++            public void onItemClick(int id) {
++                if (id == -1) {
++                    finishFragment();
++                }
++            }
++        });
++
++        listAdapter = new ListAdapter(context);
++
++        fragmentView = new FrameLayout(context);
++        FrameLayout frameLayout = (FrameLayout) fragmentView;
++        frameLayout.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
++
++        listView = new RecyclerListView(context);
++        listView.setVerticalScrollBarEnabled(false);
++        listView.setLayoutManager(new LinearLayoutManager(context, LinearLayoutManager.VERTICAL, false));
++        frameLayout.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.LEFT));
++        listView.setAdapter(listAdapter);
++        listView.setOnItemClickListener((view, position) -> {
++            SecretModeController smc = SecretModeController.getInstance(currentAccount);
++
++            if (position == statusRow) {
++                if (smc.isSecretModeActive) {
++                    smc.isSecretModeActive = false;
++                    smc.applySafeModeState();
++                    if (!smc.isSettingsAllowed()) {
++                        finishFragment(false);
++                    } else {
++                        updateRows();
++                    }
++                } else {
++                    promptPasswordToUnlock(context);
++                }
++            } else if (position == passwordRow) {
++                showChangePasswordDialog(context);
++            } else if (position == timerRow) {
++                showTimerSelectorDialog(context);
++            } else if (position == screenshotsRow) {
++                boolean next = !smc.isScreenshotsRestricted();
++                smc.setScreenshotsRestricted(next);
++                if (view instanceof TextCheckCell) {
++                    ((TextCheckCell) view).setChecked(next);
++                }
++                if (getParentActivity() instanceof LaunchActivity) {
++                    ((LaunchActivity) getParentActivity()).invalidateSecretModeFlagSecure();
++                }
++            } else if (position == hideRecentsRow) {
++                boolean next = !smc.isHideInRecentsEnabled();
++                smc.setHideInRecentsEnabled(next);
++                if (view instanceof TextCheckCell) {
++                    ((TextCheckCell) view).setChecked(next);
++                }
++                if (getParentActivity() instanceof LaunchActivity) {
++                    ((LaunchActivity) getParentActivity()).invalidateSecretModeFlagSecure();
++                }
++            } else if (position == hideSettingsRow) {
++                boolean next = !smc.isSettingsOnlyInSecret();
++                smc.setSettingsOnlyInSecret(next);
++                if (view instanceof TextCheckCell) {
++                    ((TextCheckCell) view).setChecked(next);
++                }
++            } else if (position == hideFeedRow) {
++                boolean next = !smc.isFeedOnlyInSecret();
++                smc.setFeedOnlyInSecret(next);
++                if (view instanceof TextCheckCell) {
++                    ((TextCheckCell) view).setChecked(next);
++                }
++            } else if (position == hideProxyRow) {
++                boolean next = !smc.isProxyOnlyInSecret();
++                smc.setProxyOnlyInSecret(next);
++                if (view instanceof TextCheckCell) {
++                    ((TextCheckCell) view).setChecked(next);
++                }
++            } else if (position == proxyEnableRow) {
++                WsProxyController ws = WsProxyController.getInstance(currentAccount);
++                boolean willEnable = smc.isBuiltinProxyUserDisabled();
++                smc.setBuiltinProxyUserDisabled(!willEnable);
++                if (view instanceof TextCheckCell) {
++                    ((TextCheckCell) view).setChecked(willEnable);
++                }
++                if (willEnable) {
++                    ws.start();
++                } else {
++                    ws.stop();
++                }
++                updateRows();
++            } else if (position == proxyAutoRow) {
++                boolean next = !smc.isBuiltinProxyAutoEnabled();
++                smc.setBuiltinProxyAutoEnabled(next);
++                if (view instanceof TextCheckCell) {
++                    ((TextCheckCell) view).setChecked(next);
++                }
++            } else if (position == proxyCfRow) {
++                boolean next = !smc.isBuiltinProxyCfEnabled();
++                smc.setBuiltinProxyCfEnabled(next);
++                if (view instanceof TextCheckCell) {
++                    ((TextCheckCell) view).setChecked(next);
++                }
++                WsProxyController ws = WsProxyController.getInstance(currentAccount);
++                if (ws.isRunning()) {
++                    ws.restart();
++                }
++            } else if (position == proxySettingsRow) {
++                showProxySettingsDialog(context);
++            } else if (position == proxyLogsRow) {
++                showProxyLogsDialog(context);
++            } else if (position == checkUpdatesRow) {
++                org.telegram.messenger.GitHubUpdateController.getInstance().checkUpdatesManual(context, SafeModeSettingsActivity.this);
++            } else if (position == autoCheckUpdatesRow) {
++                boolean next = !smc.isAutoCheckUpdatesEnabled();
++                smc.setAutoCheckUpdatesEnabled(next);
++                if (view instanceof TextCheckCell) {
++                    ((TextCheckCell) view).setChecked(next);
++                }
++            } else if (position == updatesNotifyInSafeRow) {
++                boolean next = !smc.isUpdatesNotifyInSafe();
++                smc.setUpdatesNotifyInSafe(next);
++                if (view instanceof TextCheckCell) {
++                    ((TextCheckCell) view).setChecked(next);
++                }
++            } else if (position == gitHubRow) {
++                org.telegram.messenger.browser.Browser.openUrl(getParentActivity(), "https://github.com/" + org.telegram.messenger.GitHubUpdateController.GITHUB_OWNER + "/" + org.telegram.messenger.GitHubUpdateController.GITHUB_REPO);
++            } else if (position == exportBackupRow) {
++                if (!smc.isSecretModeActive) {
++                    Toast.makeText(context, LocaleController.getString("secret_mode_pass_wrong", R.string.secret_mode_pass_wrong), Toast.LENGTH_SHORT).show();
++                    return;
++                }
++                smc.exportConfig(getParentActivity(), success -> {
++                    if (getParentActivity() != null) {
++                        if (success) {
++                            BulletinFactory.of(SafeModeSettingsActivity.this).createSimpleBulletin(
++                                    R.raw.contact_check,
++                                    LocaleController.getString("secret_mode_export_success", R.string.secret_mode_export_success)
++                            ).show();
++                        } else {
++                            BulletinFactory.of(SafeModeSettingsActivity.this).createErrorBulletin(
++                                    LocaleController.getString("secret_mode_export_error", R.string.secret_mode_export_error)
++                            ).show();
++                        }
++                    }
++                });
++            }
++        });
++
++        return fragmentView;
++    }
++
++    @Override
++    public void onResume() {
++        super.onResume();
++        SecretModeController smc = SecretModeController.getInstance(currentAccount);
++        if (!smc.isSecretModeActive && !smc.isSettingsAllowed()) {
++            finishFragment(false);
++            return;
++        }
++        updateRows();
++    }
++
++    @Override
++    public void didReceivedNotification(int id, int account, Object... args) {
++        if (id == NotificationCenter.secretModeUpdated) {
++            SecretModeController smc = SecretModeController.getInstance(currentAccount);
++            if (!smc.isSecretModeActive && !smc.isSettingsAllowed()) {
++                finishFragment(false);
++                return;
++            }
++            updateRows();
++        } else if (id == NotificationCenter.proxySettingsChanged) {
++            updateRows();
++        }
++    }
++
++    private void updateRows() {
++        rowCount = 0;
++
++        statusHeaderRow = rowCount++;
++        statusRow = rowCount++;
++        passwordRow = rowCount++;
++        timerRow = rowCount++;
++        screenshotsRow = rowCount++;
++        hideRecentsRow = rowCount++;
++        statusSectionRow = rowCount++;
++
++        visibilityHeaderRow = rowCount++;
++        hideSettingsRow = rowCount++;
++        hideFeedRow = rowCount++;
++        hideProxyRow = rowCount++;
++        visibilitySectionRow = rowCount++;
++
++        proxyHeaderRow = rowCount++;
++        proxyEnableRow = rowCount++;
++        proxyAutoRow = rowCount++;
++        proxyCfRow = rowCount++;
++        proxySettingsRow = rowCount++;
++        proxyLogsRow = rowCount++;
++        proxySectionRow = rowCount++;
++
++        backupHeaderRow = rowCount++;
++        exportBackupRow = rowCount++;
++        backupSectionRow = rowCount++;
++
++        updatesHeaderRow = rowCount++;
++        checkUpdatesRow = rowCount++;
++        autoCheckUpdatesRow = rowCount++;
++        updatesNotifyInSafeRow = rowCount++;
++        gitHubRow = rowCount++;
++        updatesSectionRow = rowCount++;
++
++        if (listAdapter != null) {
++            listAdapter.notifyDataSetChanged();
++        }
++    }
++
++    private void promptPasswordToUnlock(Context context) {
++        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
++        builder.setTitle(LocaleController.getString("SafeModeUnlockTitle", R.string.SafeModeUnlockTitle));
++
++        final EditTextBoldCursor input = new EditTextBoldCursor(context);
++        input.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
++        input.setHint(LocaleController.getString("SafeModeEnterPasswordHint", R.string.SafeModeEnterPasswordHint));
++        input.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
++        input.setHintTextColor(Theme.getColor(Theme.key_dialogTextHint));
++        input.setCursorColor(Theme.getColor(Theme.key_dialogTextBlack));
++        input.setBackground(Theme.createEditTextDrawable(context, true));
++        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
++
++        FrameLayout container = new FrameLayout(context);
++        container.setPadding(AndroidUtilities.dp(24), AndroidUtilities.dp(10), AndroidUtilities.dp(24), AndroidUtilities.dp(10));
++        container.addView(input, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
++        builder.setView(container);
++
++        builder.setPositiveButton(LocaleController.getString("OK", R.string.OK), (dialog, which) -> {
++            String entered = input.getText().toString().trim();
++            SecretModeController smc = SecretModeController.getInstance(currentAccount);
++            smc.checkPasswordAsync(entered, success -> {
++                if (success) {
++                    smc.isSecretModeActive = true;
++                    smc.applySafeModeState();
++                    updateRows();
++                } else {
++                    Toast.makeText(context, LocaleController.getString("secret_mode_pass_wrong", R.string.secret_mode_pass_wrong), Toast.LENGTH_SHORT).show();
++                }
++            });
++        });
++        builder.setNegativeButton(LocaleController.getString("Cancel", R.string.Cancel), null);
++        showDialog(builder.create());
++    }
++
++    private void showChangePasswordDialog(Context context) {
++        SecretModeController smc = SecretModeController.getInstance(currentAccount);
++        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
++        builder.setTitle(LocaleController.getString("SafeModeChangePassword", R.string.SafeModeChangePassword));
++
++        LinearLayout container = new LinearLayout(context);
++        container.setOrientation(LinearLayout.VERTICAL);
++        container.setPadding(AndroidUtilities.dp(24), AndroidUtilities.dp(10), AndroidUtilities.dp(24), AndroidUtilities.dp(10));
++
++        final EditTextBoldCursor oldPasswordInput = new EditTextBoldCursor(context);
++        if (smc.hasPassword()) {
++            oldPasswordInput.setHint(LocaleController.getString("SafeModeCurrentPassword", R.string.SafeModeCurrentPassword));
++            oldPasswordInput.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
++            oldPasswordInput.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
++            oldPasswordInput.setHintTextColor(Theme.getColor(Theme.key_dialogTextHint));
++            oldPasswordInput.setCursorColor(Theme.getColor(Theme.key_dialogTextBlack));
++            oldPasswordInput.setBackground(Theme.createEditTextDrawable(context, true));
++            oldPasswordInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
++            container.addView(oldPasswordInput, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 16));
++        }
++
++        final EditTextBoldCursor newPasswordInput = new EditTextBoldCursor(context);
++        newPasswordInput.setHint(LocaleController.getString("SafeModeNewPassword", R.string.SafeModeNewPassword));
++        newPasswordInput.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
++        newPasswordInput.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
++        newPasswordInput.setHintTextColor(Theme.getColor(Theme.key_dialogTextHint));
++        newPasswordInput.setCursorColor(Theme.getColor(Theme.key_dialogTextBlack));
++        newPasswordInput.setBackground(Theme.createEditTextDrawable(context, true));
++        newPasswordInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
++        container.addView(newPasswordInput, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
++
++        builder.setView(container);
++        builder.setPositiveButton(LocaleController.getString("Save", R.string.Save), (dialog, which) -> {
++            String newPass = newPasswordInput.getText().toString().trim();
++            if (newPass.isEmpty() || newPass.contains(" ")) {
++                Toast.makeText(context, LocaleController.getString("secret_mode_pass_invalid", R.string.secret_mode_pass_invalid), Toast.LENGTH_SHORT).show();
++                return;
++            }
++
++            if (smc.hasPassword()) {
++                String oldPass = oldPasswordInput.getText().toString().trim();
++                smc.checkPasswordAsync(oldPass, success -> {
++                    if (success) {
++                        smc.setPasswordAsync(newPass, () -> {
++                            Toast.makeText(context, LocaleController.getString("secret_mode_pass_changed", R.string.secret_mode_pass_changed), Toast.LENGTH_SHORT).show();
++                            updateRows();
++                        });
++                    } else {
++                        Toast.makeText(context, LocaleController.getString("secret_mode_pass_wrong", R.string.secret_mode_pass_wrong), Toast.LENGTH_SHORT).show();
++                    }
++                });
++            } else {
++                smc.setPasswordAsync(newPass, () -> {
++                    Toast.makeText(context, LocaleController.getString("secret_mode_pass_set", R.string.secret_mode_pass_set), Toast.LENGTH_SHORT).show();
++                    updateRows();
++                });
++            }
++        });
++        builder.setNegativeButton(LocaleController.getString("Cancel", R.string.Cancel), null);
++        showDialog(builder.create());
++    }
++
++    private void showTimerSelectorDialog(Context context) {
++        SecretModeController smc = SecretModeController.getInstance(currentAccount);
++        final float[] values = new float[]{0f, 1f, 2f, 5f, 10f, 15f, 30f, -1f};
++        final CharSequence[] names = new CharSequence[]{
++                LocaleController.formatPluralString("Minutes", 0),
++                LocaleController.formatPluralString("Minutes", 1),
++                LocaleController.formatPluralString("Minutes", 2),
++                LocaleController.formatPluralString("Minutes", 5),
++                LocaleController.formatPluralString("Minutes", 10),
++                LocaleController.formatPluralString("Minutes", 15),
++                LocaleController.formatPluralString("Minutes", 30),
++                LocaleController.getString("SafeModeTimerDisabled", R.string.SafeModeTimerDisabled)
++        };
++
++        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
++        builder.setTitle(LocaleController.getString("SafeModeAutoLockTimer", R.string.SafeModeAutoLockTimer));
++        builder.setItems(names, (dialog, which) -> {
++            smc.setTimeout(values[which]);
++            updateRows();
++        });
++        builder.setNegativeButton(LocaleController.getString("Cancel", R.string.Cancel), null);
++        showDialog(builder.create());
++    }
++
++    private void showProxySettingsDialog(Context context) {
++        SecretModeController smc = SecretModeController.getInstance(currentAccount);
++        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
++        builder.setTitle(LocaleController.getString("builtin_proxy_settings", R.string.builtin_proxy_settings));
++
++        LinearLayout container = new LinearLayout(context);
++        container.setOrientation(LinearLayout.VERTICAL);
++        container.setPadding(AndroidUtilities.dp(24), AndroidUtilities.dp(10), AndroidUtilities.dp(24), AndroidUtilities.dp(10));
++
++        TextView portLabel = new TextView(context);
++        portLabel.setText(LocaleController.getString("builtin_proxy_port_label", R.string.builtin_proxy_port_label));
++        portLabel.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
++        container.addView(portLabel);
++
++        EditTextBoldCursor portInput = new EditTextBoldCursor(context);
++        portInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
++        portInput.setText(String.valueOf(smc.getBuiltinProxyPort()));
++        portInput.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
++        portInput.setCursorColor(Theme.getColor(Theme.key_dialogTextBlack));
++        container.addView(portInput);
++
++        TextView poolLabel = new TextView(context);
++        poolLabel.setText("\n" + LocaleController.getString("builtin_proxy_pool_label", R.string.builtin_proxy_pool_label));
++        poolLabel.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
++        container.addView(poolLabel);
++
++        LinearLayout poolButtons = new LinearLayout(context);
++        poolButtons.setOrientation(LinearLayout.HORIZONTAL);
++        poolButtons.setPadding(0, AndroidUtilities.dp(6), 0, AndroidUtilities.dp(6));
++        final int[] selectedPool = new int[]{smc.getBuiltinProxyPoolSize()};
++        final int[] poolValues = new int[]{2, 4, 6, 8};
++        final TextView[] poolViews = new TextView[poolValues.length];
++
++        for (int i = 0; i < poolValues.length; i++) {
++            final int pVal = poolValues[i];
++            TextView pBtn = new TextView(context);
++            poolViews[i] = pBtn;
++            pBtn.setText(String.valueOf(pVal));
++            pBtn.setGravity(Gravity.CENTER);
++            pBtn.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
++            pBtn.setTypeface(AndroidUtilities.bold());
++            pBtn.setPadding(AndroidUtilities.dp(12), AndroidUtilities.dp(8), AndroidUtilities.dp(12), AndroidUtilities.dp(8));
++
++            boolean isCur = (selectedPool[0] == pVal);
++            pBtn.setBackground(Theme.createRoundRectDrawable(AndroidUtilities.dp(8), isCur ? Theme.getColor(Theme.key_featuredStickers_addButton) : Theme.getColor(Theme.key_chat_inBubble)));
++            pBtn.setTextColor(isCur ? 0xFFFFFFFF : Theme.getColor(Theme.key_dialogTextBlack));
++
++            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f);
++            if (i > 0) lp.leftMargin = AndroidUtilities.dp(8);
++            pBtn.setLayoutParams(lp);
++
++            pBtn.setOnClickListener(v -> {
++                selectedPool[0] = pVal;
++                for (int j = 0; j < poolValues.length; j++) {
++                    boolean sel = (poolValues[j] == pVal);
++                    poolViews[j].setBackground(Theme.createRoundRectDrawable(AndroidUtilities.dp(8), sel ? Theme.getColor(Theme.key_featuredStickers_addButton) : Theme.getColor(Theme.key_chat_inBubble)));
++                    poolViews[j].setTextColor(sel ? 0xFFFFFFFF : Theme.getColor(Theme.key_dialogTextBlack));
++                }
++            });
++            poolButtons.addView(pBtn);
++        }
++        container.addView(poolButtons);
++
++        TextView secretLabel = new TextView(context);
++        secretLabel.setText("\n" + LocaleController.getString("builtin_proxy_secret_label", R.string.builtin_proxy_secret_label));
++        secretLabel.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
++        container.addView(secretLabel);
++
++        LinearLayout secretLayout = new LinearLayout(context);
++        secretLayout.setOrientation(LinearLayout.HORIZONTAL);
++        secretLayout.setGravity(Gravity.CENTER_VERTICAL);
++
++        TextView secretValue = new TextView(context);
++        final String[] curSecret = new String[]{smc.getBuiltinProxySecret()};
++        secretValue.setText("dd" + curSecret[0]);
++        secretValue.setTextIsSelectable(true);
++        secretValue.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
++        secretValue.setTextColor(Theme.getColor(Theme.key_dialogTextGray));
++        secretLayout.addView(secretValue, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
++
++        android.widget.ImageView refreshSecretBtn = new android.widget.ImageView(context);
++        refreshSecretBtn.setImageResource(R.drawable.msg_retry);
++        refreshSecretBtn.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_dialogTextBlue), PorterDuff.Mode.MULTIPLY));
++        refreshSecretBtn.setPadding(AndroidUtilities.dp(8), AndroidUtilities.dp(8), AndroidUtilities.dp(8), AndroidUtilities.dp(8));
++        refreshSecretBtn.setOnClickListener(v -> {
++            curSecret[0] = smc.generateNewBuiltinProxySecret();
++            secretValue.setText("dd" + curSecret[0]);
++        });
++        secretLayout.addView(refreshSecretBtn, new LinearLayout.LayoutParams(AndroidUtilities.dp(40), AndroidUtilities.dp(40)));
++        container.addView(secretLayout);
++
++        builder.setView(container);
++        builder.setPositiveButton(LocaleController.getString("Save", R.string.Save), (dialog, which) -> {
++            int port = Utilities.parseInt(portInput.getText().toString());
++            if (port > 0 && port <= 65535) {
++                smc.setBuiltinProxyPort(port);
++            }
++            smc.setBuiltinProxyPoolSize(selectedPool[0]);
++            smc.setBuiltinProxySecret(curSecret[0]);
++
++            int finalPort = smc.getBuiltinProxyPort();
++            WsProxyController ws = WsProxyController.getInstance(currentAccount);
++            ws.syncBuiltinProxyInfo("127.0.0.1", finalPort, "dd" + curSecret[0]);
++            if (ws.isRunning()) {
++                ws.restart();
++            }
++            updateRows();
++        });
++        builder.setNegativeButton(LocaleController.getString("Cancel", R.string.Cancel), null);
++        showDialog(builder.create());
++    }
++
++    private void showProxyLogsDialog(Context context) {
++        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity());
++        builder.setTitle(LocaleController.getString("builtin_proxy_logs", R.string.EventLog));
++
++        LinearLayout root = new LinearLayout(context);
++        root.setOrientation(LinearLayout.VERTICAL);
++
++        ScrollView scrollView = new ScrollView(context);
++        TextView logsView = new TextView(context);
++        logsView.setPadding(AndroidUtilities.dp(16), AndroidUtilities.dp(8), AndroidUtilities.dp(16), AndroidUtilities.dp(8));
++        logsView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11);
++        logsView.setTypeface(Typeface.MONOSPACE);
++        logsView.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
++        scrollView.addView(logsView);
++
++        List<String> rawLogs = WsProxyController.getInstance(currentAccount).getLogs();
++        if (rawLogs.isEmpty()) {
++            logsView.setText(LocaleController.getString("builtin_proxy_logs_empty", R.string.NoResult));
++        } else {
++            StringBuilder sb = new StringBuilder();
++            for (String line : rawLogs) {
++                sb.append(line).append("\n");
++            }
++            logsView.setText(sb.toString());
++        }
++
++        root.addView(scrollView, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, AndroidUtilities.dp(300)));
++        builder.setView(root);
++
++        builder.setPositiveButton(LocaleController.getString("OK", R.string.OK), null);
++        builder.setNeutralButton(LocaleController.getString("ClearHistory", R.string.ClearHistory), (dialog, which) -> {
++            WsProxyController.getInstance(currentAccount).clearLogs();
++        });
++        showDialog(builder.create());
++    }
++
++    private class ListAdapter extends RecyclerListView.SelectionAdapter {
++
++        private final Context mContext;
++
++        public ListAdapter(Context context) {
++            mContext = context;
++        }
++
++        @Override
++        public int getItemCount() {
++            return rowCount;
++        }
++
++        @Override
++        public boolean isEnabled(RecyclerView.ViewHolder holder) {
++            int position = holder.getAdapterPosition();
++            return position == statusRow || position == passwordRow || position == timerRow
++                    || position == screenshotsRow || position == hideRecentsRow
++                    || position == hideSettingsRow || position == hideFeedRow || position == hideProxyRow
++                    || position == proxyEnableRow || position == proxyAutoRow || position == proxyCfRow || position == proxySettingsRow || position == proxyLogsRow
++                    || position == exportBackupRow
++                    || position == checkUpdatesRow || position == autoCheckUpdatesRow || position == updatesNotifyInSafeRow || position == gitHubRow;
++        }
++
++        @Override
++        public int getItemViewType(int position) {
++            if (position == statusSectionRow || position == visibilitySectionRow || position == proxySectionRow || position == updatesSectionRow || position == backupSectionRow) {
++                return 0; // Shadow
++            } else if (position == statusHeaderRow || position == visibilityHeaderRow || position == proxyHeaderRow || position == updatesHeaderRow || position == backupHeaderRow) {
++                return 1; // Header
++            } else if (position == screenshotsRow || position == hideRecentsRow
++                    || position == hideSettingsRow || position == hideFeedRow || position == hideProxyRow
++                    || position == proxyEnableRow || position == proxyAutoRow || position == proxyCfRow
++                    || position == autoCheckUpdatesRow || position == updatesNotifyInSafeRow) {
++                return 2; // TextCheckCell
++            } else {
++                return 3; // TextSettingsCell
++            }
++        }
++
++        @Override
++        public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
++            View view;
++            switch (viewType) {
++                case 0:
++                    view = new ShadowSectionCell(mContext);
++                    break;
++                case 1:
++                    view = new HeaderCell(mContext);
++                    view.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
++                    break;
++                case 2:
++                    view = new TextCheckCell(mContext);
++                    view.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
++                    break;
++                default:
++                    view = new TextSettingsCell(mContext);
++                    view.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
++                    break;
++            }
++            return new RecyclerListView.Holder(view);
++        }
++
++        @Override
++        public void onBindViewHolder(RecyclerView.ViewHolder holder, int position) {
++            SecretModeController smc = SecretModeController.getInstance(currentAccount);
++
++            switch (holder.getItemViewType()) {
++                case 1: {
++                    HeaderCell headerCell = (HeaderCell) holder.itemView;
++                    if (position == statusHeaderRow) {
++                        headerCell.setText(LocaleController.getString("SafeModeStatusHeader", R.string.SafeModeStatusHeader));
++                    } else if (position == visibilityHeaderRow) {
++                        headerCell.setText(LocaleController.getString("SafeModeVisibilityHeader", R.string.SafeModeVisibilityHeader));
++                    } else if (position == proxyHeaderRow) {
++                        headerCell.setText(LocaleController.getString("builtin_proxy_header", R.string.builtin_proxy_header));
++                    } else if (position == updatesHeaderRow) {
++                        headerCell.setText(LocaleController.getString("SafeModeUpdatesHeader", R.string.SafeModeUpdatesHeader));
++                    } else if (position == backupHeaderRow) {
++                        headerCell.setText(LocaleController.getString("SafeModeBackupHeader", R.string.SafeModeBackupHeader));
++                    }
++                    break;
++                }
++                case 2: {
++                    TextCheckCell checkCell = (TextCheckCell) holder.itemView;
++                    if (position == screenshotsRow) {
++                        checkCell.setTextAndValueAndCheck(
++                                LocaleController.getString("secret_screen_capture_title", R.string.secret_screen_capture_title),
++                                LocaleController.getString("secret_screen_capture_desc", R.string.secret_screen_capture_desc),
++                                smc.isScreenshotsRestricted(), true, true);
++                    } else if (position == hideRecentsRow) {
++                        checkCell.setTextAndValueAndCheck(
++                                LocaleController.getString("secret_hide_recents_title", R.string.secret_hide_recents_title),
++                                LocaleController.getString("secret_hide_recents_desc", R.string.secret_hide_recents_desc),
++                                smc.isHideInRecentsEnabled(), false, false);
++                    } else if (position == hideSettingsRow) {
++                        checkCell.setTextAndValueAndCheck(
++                                LocaleController.getString("SafeModeHideSettingsInSafeTitle", R.string.SafeModeHideSettingsInSafeTitle),
++                                LocaleController.getString("SafeModeHideSettingsInSafeDesc", R.string.SafeModeHideSettingsInSafeDesc),
++                                smc.isSettingsOnlyInSecret(), true, true);
++                    } else if (position == hideFeedRow) {
++                        checkCell.setTextAndValueAndCheck(
++                                LocaleController.getString("feed_hide_in_safe_title", R.string.feed_hide_in_safe_title),
++                                LocaleController.getString("feed_hide_in_safe_desc", R.string.feed_hide_in_safe_desc),
++                                smc.isFeedOnlyInSecret(), true, true);
++                    } else if (position == hideProxyRow) {
++                        checkCell.setTextAndValueAndCheck(
++                                LocaleController.getString("proxy_hide_in_safe_title", R.string.proxy_hide_in_safe_title),
++                                LocaleController.getString("proxy_hide_in_safe_desc", R.string.proxy_hide_in_safe_desc),
++                                smc.isProxyOnlyInSecret(), false, false);
++                    } else if (position == proxyEnableRow) {
++                        checkCell.setTextAndCheck(
++                                LocaleController.getString("builtin_proxy_enable", R.string.builtin_proxy_enable),
++                                !smc.isBuiltinProxyUserDisabled(), true);
++                    } else if (position == proxyAutoRow) {
++                        checkCell.setTextAndCheck(
++                                LocaleController.getString("builtin_proxy_auto_connect", R.string.builtin_proxy_auto_connect),
++                                smc.isBuiltinProxyAutoEnabled(), true);
++                    } else if (position == proxyCfRow) {
++                        checkCell.setTextAndCheck(
++                                LocaleController.getString("builtin_proxy_cf_cdn", R.string.builtin_proxy_cf_cdn),
++                                smc.isBuiltinProxyCfEnabled(), true);
++                    } else if (position == autoCheckUpdatesRow) {
++                        checkCell.setTextAndValueAndCheck(
++                                LocaleController.getString("SafeModeAutoCheckUpdates", R.string.SafeModeAutoCheckUpdates),
++                                LocaleController.getString("SafeModeAutoCheckUpdatesDesc", R.string.SafeModeAutoCheckUpdatesDesc),
++                                smc.isAutoCheckUpdatesEnabled(), true, true);
++                    } else if (position == updatesNotifyInSafeRow) {
++                        checkCell.setTextAndValueAndCheck(
++                                LocaleController.getString("SafeModeUpdatesNotifyInSafe", R.string.SafeModeUpdatesNotifyInSafe),
++                                LocaleController.getString("SafeModeUpdatesNotifyInSafeDesc", R.string.SafeModeUpdatesNotifyInSafeDesc),
++                                smc.isUpdatesNotifyInSafe(), false, true);
++                    }
++                    break;
++                }
++                case 3: {
++                    TextSettingsCell textCell = (TextSettingsCell) holder.itemView;
++                    if (position == statusRow) {
++                        textCell.setTextAndValue(
++                                LocaleController.getString("SafeModeCurrentMode", R.string.SafeModeCurrentMode),
++                                smc.isSecretModeActive
++                                        ? LocaleController.getString("SafeModeActiveSecret", R.string.SafeModeActiveSecret)
++                                        : LocaleController.getString("SafeModeActiveSafe", R.string.SafeModeActiveSafe),
++                                true);
++                    } else if (position == passwordRow) {
++                        textCell.setText(LocaleController.getString("SafeModeChangePassword", R.string.SafeModeChangePassword), true);
++                    } else if (position == timerRow) {
++                        float t = smc.getTimeout();
++                        String val = t < 0
++                                ? LocaleController.getString("SafeModeTimerDisabled", R.string.SafeModeTimerDisabled)
++                                : (t == Math.floor(t)
++                                ? LocaleController.formatPluralString("Minutes", (int) t)
++                                : (t + " " + LocaleController.formatPluralString("Minutes", 1)));
++                        textCell.setTextAndValue(LocaleController.getString("SafeModeAutoLockTimer", R.string.SafeModeAutoLockTimer), val, true);
++                    } else if (position == proxySettingsRow) {
++                        textCell.setText(LocaleController.getString("builtin_proxy_settings", R.string.builtin_proxy_settings), true);
++                    } else if (position == proxyLogsRow) {
++                        textCell.setText(LocaleController.getString("builtin_proxy_logs", R.string.builtin_proxy_logs), false);
++                    } else if (position == exportBackupRow) {
++                        textCell.setText(LocaleController.getString("secret_mode_cmd_export_desc", R.string.secret_mode_cmd_export_desc), false);
++                    } else if (position == checkUpdatesRow) {
++                        textCell.setTextAndValue(
++                                LocaleController.getString("SafeModeCheckUpdates", R.string.SafeModeCheckUpdates),
++                                "v" + BuildVars.BUILD_VERSION_STRING,
++                                true);
++                    } else if (position == gitHubRow) {
++                        textCell.setTextAndValue(
++                                LocaleController.getString("SafeModeGitHub", R.string.SafeModeGitHub),
++                                org.telegram.messenger.GitHubUpdateController.GITHUB_OWNER + "/" + org.telegram.messenger.GitHubUpdateController.GITHUB_REPO,
++                                false);
++                    }
++                    break;
++                }
++            }
++        }
++    }
++}
+\ No newline at end of file
