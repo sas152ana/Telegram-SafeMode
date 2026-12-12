@@ -7,10 +7,10 @@
 A privacy-focused, anti-censorship, and feature-enhanced modification for the official Telegram Android client.
 
 This mod introduces four major integrated subsystems:
-1. **SafeMode (Stealth Privacy System & Centralized Hub):** Completely hide selected chats, folders, feeds, proxy settings, contacts, and notifications behind a zero-footprint, search-bar-activated secret mode, managed via a dedicated, unified settings hub.
-2. **In-App GitHub OTA Updates (Stealth Auto-Updater):** Native update engine synced with GitHub Releases API, featuring complete stealth suppression in Safe Mode and intelligent download caching.
+1. **SafeMode (Stealth Privacy System & Centralized Hub):** Completely hide selected chats, folders, feeds, proxy settings, contacts, call history, and notifications behind a zero-footprint, search-bar-activated secret mode, managed via a dedicated, unified settings hub.
+2. **In-App GitHub OTA Updates (Stealth Auto-Updater):** Native update engine synced with GitHub Releases API, featuring complete stealth suppression in Safe Mode, atomic `.tmp` staging, and intelligent download caching.
 3. **Feeds in Folders (Aggregated Channel Streams):** Seamlessly aggregate multiple channels into clean, unified, and scrollable chronological news feeds attached directly to your chat folders.
-4. **Built-in Native WS Proxy (Anti-Censorship Engine):** Embedded high-performance WebSocket/MTProto proxy daemon based on [tg-ws-proxy-android](https://github.com/amurcanov/tg-ws-proxy-android) with Cloudflare CDN balancing, connection watchdog, and stealth failover.
+4. **Built-in Native WS Proxy (Anti-Censorship Engine):** Embedded high-performance WebSocket/MTProto proxy daemon based on [tg-ws-proxy-android](https://github.com/amurcanov/tg-ws-proxy-android) with Cloudflare CDN balancing, independent proxy routing, and upload stall recovery.
 
 <img width="484" height="1010" alt="SafeMode" src="https://github.com/user-attachments/assets/a59d16c7-9359-41da-ba41-1ec05ba780c2" />
 
@@ -49,9 +49,12 @@ This mod introduces four major integrated subsystems:
 * **Cryptographic Security:** Passwords are hashed using salted `PBKDF2-HMAC-SHA1` (65,536 iterations, computed asynchronously) with timing-attack mitigations (`MessageDigest.isEqual`) and an automatic lockout cooldown after 5 failed attempts.
 * **Deep System-Wide Sanitization:** When SafeMode is active (locked), all hidden items are completely filtered out from:
   * Chat lists, folder tabs, and search suggestions.
+  * In-chat forward menus (`ShareAlert`), frequent hints, and recent forwarding targets.
+  * Call history log (`CallLogActivity`) and active group call banners.
   * Local and global message search results (with pagination auto-recovery).
   * Contacts, birthday reminders, and shortcut widgets.
-  * Saved Messages 2.0 (messages forwarded from or referencing hidden channels/chats are stripped).
+  * Shared media tabs (common groups, channel recommendations, audio, docs, links, and polls).
+  * Saved Messages 2.0 (messages forwarded from or referencing hidden channels/chats are stripped while preserving local database caches).
   * System home screen widgets (Chats, Contacts, and Feed widgets).
   * Android direct share targets and dynamic app shortcuts.
 * **Notification Masking & Suppression:** Push notifications, previews, and vibration/sound from hidden chats are blocked while in safe mode. Unread counters for hidden chats are subtracted from app icon badges.
@@ -63,7 +66,7 @@ This mod introduces four major integrated subsystems:
 * **Audio Focus & Background Playback:** Transient audio focus management prevents background players (such as YouTube) from losing volume permanently after listening to voice notes.
 * **Hardware Volume Key Protection:** Disabled unexpected auto-playback of round videos and voice messages triggered by accidental volume button clicks.
 * **Configurable Auto-Lock Timers:** Automatically reverts to safe mode after a configurable background timeout or upon switching accounts.
-* **Full Multi-Language Localization:** 100% native translations for all SafeMode menus and updater dialogs across 10 languages (EN, RU, UK, DE, ES, IT, PT-BR, NL, AR, KO).
+* **Full Multi-Language Localization:** 100% native translations for all SafeMode menus, feeds, proxy options, and updater dialogs across 10 languages (EN, RU, UK, DE, ES, IT, PT-BR, NL, AR, KO).
 
 ---
 
@@ -71,6 +74,7 @@ This mod introduces four major integrated subsystems:
 
 * **Direct GitHub Releases Sync:** Automated and manual release checker connected directly to the official GitHub repository releases API (`GitHubUpdateController`).
 * **Stealth Guard Protection:** Update notifications and release popups are completely silenced in Safe Mode by default, preventing unexpected dialogs from revealing that a modified client is installed. An optional toggle allows notifications in Safe Mode if desired.
+* **Safe Atomic Downloads:** APKs are downloaded to temporary `.tmp` files with size verification and multi-hop HTTP redirect handling before being renamed to `.apk`.
 * **Smart Download Cache:** If the update APK has already been downloaded and verified via package archive inspection, the updater skips re-downloading and immediately prompts to "Install".
 * **Automatic Storage Cleanup:** Deletes older downloaded update APKs upon fetching a new release, ensuring installation packages do not accumulate on device storage.
 * **Permission Guard Recovery:** Seamlessly handles Android 8.0+ `REQUEST_INSTALL_PACKAGES` permissions, guiding the user to system settings and automatically launching the package installer upon returning to the app without requiring repeated clicks.
@@ -86,7 +90,7 @@ This mod introduces four major integrated subsystems:
 * **Window-Based Fast Loading:** Opens directly on the oldest unread post across all sources rather than forcing a full download from the latest post.
 * **Bi-directional History & Gap Healing:** Seamlessly scrolls forward and backward through time without jitter or unexpected scroll jumps upon touch release. Detects and patches message sequence gaps on the fly without network spikes.
 * **Two-Way Read Synchronization:** Scrolling through the feed marks messages as read in the underlying source channels, updating unread counters locally and syncing with the server.
-* **Double-Tap Reactions:** Direct reaction assignment on feed items matching source channel permissions.
+* **Reactions & Discussion Comments:** Native reaction assignment and direct opening of discussion/comment threads for individual feed posts.
 * **Player Aspect Ratio Fix:** Videos playing within feeds and chats preserve their original aspect ratio on wide and folding displays without edge cropping.
 * **Full Feed Profile & Shared Media Aggregation:**
   * **Channels Tab (`TAB_FEED_CHANNELS`):** Manage channel sources with a "Select All" toggle directly from the feed profile.
@@ -100,28 +104,26 @@ This mod introduces four major integrated subsystems:
 
 * **Embedded Native Core:** Integrated Rust-based proxy daemon (`libtgwsproxy.so`) connected via JNA, based on [tg-ws-proxy-android](https://github.com/amurcanov/tg-ws-proxy-android). Runs entirely locally on `127.0.0.1`.
 * **Zero External Dependencies:** No third-party VPN apps or external proxy clients required; works out of the box on `arm64-v8a`, `armeabi-v7a`, and `x86_64` architectures.
+* **Independent Proxy Operation:** Fully decoupled from Telegram's standard "Use Proxy" switch. Toggling external proxies or connecting through a system VPN will never unexpectedly turn off or hijack your built-in proxy settings.
 * **Anti-Censorship & Cloudflare Balancing:**
   * Auto-balancing across 20+ built-in Cloudflare CDN edge endpoints.
   * Supports custom Cloudflare reverse-proxy domains.
   * Obfuscates MTProto traffic into standard TLS/WebSocket connections (`dd...` secret format).
-* **Connection Watchdog & Silent Auto-Failover:**
-  * Monitors Telegram connection state (`Connecting...` / `Updating...`).
-  * If a network stall is detected while general internet is available, the watchdog automatically launches the proxy daemon and initiates a seamless failover.
-  * **Upload Stall Recovery:** Detects stalled media upload streams and automatically recycles hung socket connections.
+* **Upload Stall Recovery:** Detects stalled media upload streams and automatically recycles hung socket connections without restarting the whole client.
 * **Stealth Integration (Ghost Proxy Mode):**
-  * Option to hide the proxy top-bar icon and settings in SafeMode (**Settings $\rightarrow$ Chat Settings $\rightarrow$ Hide proxy in safe mode**).
+  * Option to hide the proxy top-bar icon and settings in SafeMode (**Settings $\rightarrow$ SafeMode Settings $\rightarrow$ Hide proxy in safe mode**).
   * In Ghost Mode, the proxy continues running silently in the background to maintain connectivity without revealing its presence in the UI.
 * **Full Tuning & Diagnostics:**
   * Customizable bind port (default: `1443`).
   * Configurable connection pool size (`2`, `4`, or `6` WebSocket streams).
-  * On-the-fly random MTProto secret key generator.
-  * Built-in live log viewer with severity filters (`ALL`, `INFO`, `ERROR`) and one-tap clipboard export.
+  * Non-destructive random MTProto secret key generator.
+  * Thread-safe built-in live log viewer with severity filters (`ALL`, `INFO`, `ERROR`) and one-tap clipboard export.
 
 ---
 
 ## 🚀 Quick Start Guide
 
-- It's recommended to disable energy saving in application settings of operation system. Set to "NO LIMITS".
+> **Tip:** It is strongly recommended to disable battery optimization for this application in your system settings (Set to **"No restrictions" / "No limits"**).
 
 ### Step 1: Set Up Secret Mode
 1. Open the app and go to **Settings**.
@@ -169,25 +171,25 @@ This mod introduces four major integrated subsystems:
 
 ---
 
-### Step 4: Configure Built-in Proxy
-1. Go to **Settings** $\rightarrow$ **Data and Storage** $\rightarrow$ **Proxy Settings** (or tap the **Shield / Proxy** icon in the top bar).
+### Step 5: Configure Built-in Proxy
+1. Go to **Settings** $\rightarrow$ **SafeMode Settings** (or tap the **Shield / Proxy** icon in the top bar of the main chat list).
 2. Enable **Use built-in proxy**.
 3. Tap **Built-in proxy settings** to customize:
-   * Local port and pool size (2 / 4 / 6).
+   * Local port and connection pool size (2 / 4 / 6).
    * Cloudflare CDN balancing and custom domain.
    * Generate a fresh MTProto secret key (`dd...`).
    * View live connection logs.
 
 ---
 
-### Step 5: Hide / Reveal Content
+### Step 6: Hide / Reveal Content
 * **Hiding Chats & Channels:** Select one or more chats $\rightarrow$ tap the **Block / Hide (🚫)** icon in the top action bar.
 * **Hiding Folders:** Long-press a folder tab $\rightarrow$ tap **Hide folder**.
 * **Visual Marker:** When unlocked in Secret Mode, all hidden items (chats, folders, feeds) display a discreet purple indicator dot (`●`).
 
 ---
 
-### Step 6: Export & Sync Across Devices
+### Step 7: Export & Sync Across Devices
 1. While in Secret Mode, open **Settings** and tap the **Search (🔍)** icon.
 2. Type `*/export` and press **Enter / Search**.
 3. An encrypted configuration file (`SafeMode_Backup.tgsm`) is created and sent to your **Saved Messages**.
@@ -196,7 +198,7 @@ This mod introduces four major integrated subsystems:
 
 ---
 
-### Step 7: Lock & Return to Safe Mode
+### Step 8: Lock & Return to Safe Mode
 To instantly lock the app and hide all protected items:
 * Tap the **Lock** icon in the top action bar of the main chat list.
 * Or enter `*/<your_password>` into the Settings search bar.
@@ -232,6 +234,8 @@ This patch is built against the official Telegram for Android open-source reposi
   1. Log in to [my.telegram.org](https://my.telegram.org).
   2. Navigate to **API development tools**.
   3. Create an application to obtain your `APP_ID` and `APP_HASH`.
+* **Firebase Project** (optional, required for Google FCM push notifications without Google Play Store distribution).
+* **Signing Key** (`release.keystore`) for generating release APKs.
 
 ---
 
@@ -270,11 +274,26 @@ public static int APP_ID = 1234567; // Replace with your APP_ID
 public static String APP_HASH = "0123456789abcdef0123456789abcdef"; // Replace with your APP_HASH
 ```
 
-#### 5. Compile and Run
-1. Open the project in **Android Studio**.
-2. Allow Gradle sync to complete.
-3. Select the desired build variant (e.g. `debug`, `standalone`, or `release`).
-4. Click **Build $\rightarrow$ Make Project** or **Run** to install the app on your device or emulator.
+#### 5. Configure Firebase Push Notifications (Google FCM)
+> Skipping this step keeps notifications working via Telegram's built-in Keep-Alive service, while configuring FCM enables native Google Play Services push delivery.
+
+1. Open [Firebase Console](https://console.firebase.google.com/), create a single project, and add your Android apps matching your build variants (by default: `org.telegram.messenger`, `org.telegram.messenger.beta`, and `org.telegram.messenger.web`).
+2. Verify that **Firebase Cloud Messaging API (V1)** is enabled under **Project Settings $\rightarrow$ Cloud Messaging**.
+3. Download the unified `google-services.json` from **Project Settings $\rightarrow$ General** and place it in:
+   * `TMessagesProj/google-services.json`
+   * `TMessagesProj_App/google-services.json`
+   * `TMessagesProj_AppStandalone/google-services.json`
+   * `TMessagesProj_AppHockeyApp/google-services.json` *(if building beta variants)*
+4. Under **Project Settings $\rightarrow$ Service accounts**, click **Generate new private key** to download the Admin SDK JSON key file.
+5. Log in to [my.telegram.org](https://my.telegram.org) $\rightarrow$ **API development tools**, paste/upload this Service Account JSON into **Push credentials $\rightarrow$ FCM**, and save changes.
+
+#### 6. Signing, Compilation & Run
+1. Place your signing key into `TMessagesProj/config/release.keystore` (or configure `RELEASE_KEY_*` in `gradle.properties`, or enter passwords directly in the Android Studio signing wizard).
+2. Open the project in **Android Studio** and let Gradle sync complete.
+3. **For Release APK:** Navigate to **Build $\rightarrow$ Generate Signed App Bundle or APK**, select module **`TMessagesProj_App`**, and choose:
+   * **`afatRelease`**: Standard universal APK (package `org.telegram.messenger`), with ProGuard/R8 enabled. Best for general distribution.
+   * **`afatStandalone`**: Independent release APK (package `org.telegram.messenger.web`), can be installed alongside the official Telegram client.
+4. **For Debugging:** Select build variant **`afatDebug`** and click **Run**.
 
 ---
 
@@ -291,7 +310,7 @@ public static String APP_HASH = "0123456789abcdef0123456789abcdef"; // Replace w
 │   Stealth Mode   ││  SafeMode Hub &  ││  Virtual Feeds   ││ Native WS Proxy  ││   OTA Updates    │
 │  - Hiding Engine ││   Settings UI    ││  - Virtual Peers ││  - WsProxyCtrl   ││  - GitHub API    │
 │  - Push Firewall ││  - Password/Lock ││  - SQL Composite ││  - JNA Bridge    ││  - Stealth Guard │
-│  - FLAG_SECURE   ││  - Visibility    ││  - Read Tracker  ││  - Watchdog/CDN  ││  - Auto-Installer│
+│  - FLAG_SECURE   ││  - Visibility    ││  - Read Tracker  ││  - CDN/Recovery  ││  - Auto-Installer│
 └──────────────────┘└──────────────────┘└──────────────────┘└──────────────────┘└──────────────────┘
 ```
 
@@ -299,7 +318,7 @@ public static String APP_HASH = "0123456789abcdef0123456789abcdef"; // Replace w
 * **Composite SQL Cursors:** Historical feed data is queried from SQLite using `(date, uid, mid)` composite comparisons, preventing gaps when combining channels with overlapping internal message IDs.
 * **Tail Buffer Aggregation:** Media loading across multiple channels uses dynamic tail buffers (`feedMediaTails`) synchronized against a moving `safeDate` threshold, preventing dense channels from starving slower channels.
 * **Adaptive Rate Limiter:** An internal queue (`feedSendRequest`) restricts parallel server calls (`FEED_MEDIA_PARALLEL = 4`) and enforces burst intervals to avoid triggering Telegram's `FLOOD_WAIT` limits.
-* **Native Proxy Bridge:** `WsProxyController` interacts with `libtgwsproxy.so` through JNA interfaces (`StartProxy`, `StopProxy`, `SetCfProxyConfig`, `GetStats`). A background watchdog monitors `ConnectionsManager` states and performs automatic failover and upload socket recovery.
+* **Native Proxy Bridge:** `WsProxyController` interacts with `libtgwsproxy.so` through JNA interfaces (`StartProxy`, `StopProxy`, `SetCfProxyConfig`, `GetStats`). It handles upload socket stall recovery and routes traffic independently from Telegram's standard external proxy settings.
 
 ---
 
