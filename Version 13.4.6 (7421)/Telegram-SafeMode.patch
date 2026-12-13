@@ -9067,7 +9067,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
          TextPaint currentStatusPaint = Theme.dialogs_offlinePaint;
          if (chat == null || subLabel != null) {
 --- Telegram-Orig/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java	2026-12-09 18:27:05.689677100 +0300
-+++ Telegram-SafeMode/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java	2026-12-12 18:51:50.325000000 +0300
++++ Telegram-SafeMode/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java	2026-12-13 09:30:09.728000000 +0300
 @@ -922,10 +922,43 @@
      private int[] maxMessageId = new int[]{Integer.MAX_VALUE, Integer.MAX_VALUE};
      private int[] minMessageId = new int[]{Integer.MIN_VALUE, Integer.MIN_VALUE};
@@ -11183,7 +11183,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                                  pinnedMessageObjects.put(mid, object);
                                  if (replaceObjects == null) {
                                      totalPinnedMessagesCount++;
-@@ -24944,10 +26647,49 @@
+@@ -24944,10 +26647,48 @@
                          }
                          break;
                      }
@@ -11201,8 +11201,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +                            || smcUpdate.isFeedOnlyInSecret()
 +                            || (folderId != 0 && smcUpdate.isFolderHidden(folderId))
 +                            || !smcUpdate.isFeedAllowed()
-+                            || !smcUpdate.isFeedAllowed(folderId)
-+                            || smcUpdate.getFeedMediaChannels(folderId).isEmpty();
++                            || !smcUpdate.isFeedAllowed(folderId);
 +                } else {
 +                    long savedDid = getSavedDialogId();
 +                    shouldClose = smcUpdate.isDialogHidden(dialog_id)
@@ -11233,7 +11232,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              if (did != dialog_id && (ChatObject.isChannel(currentChat) || did != 0)) {
                  return;
              }
-@@ -25051,11 +26793,17 @@
+@@ -25051,11 +26792,17 @@
                          }
                      } else if (messageId != 0) {
                          final boolean wasFiltered = chatAdapter.isFiltered;
@@ -11252,7 +11251,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                          }
                      } else {
                          setFilterMessages(false);
-@@ -25210,10 +26958,57 @@
+@@ -25210,10 +26957,57 @@
                              updated = true;
                          }
                      }
@@ -11310,7 +11309,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                      if (newGroups != null) {
                          for (int b = 0, N = newGroups.size(); b < N; b++) {
                              MessageObject.GroupedMessages groupedMessages = newGroups.valueAt(b);
-@@ -25282,10 +27077,21 @@
+@@ -25282,10 +27076,21 @@
                              i--;
                          }
                      }
@@ -11332,7 +11331,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  pinnedEndReached = (Boolean) args[4];
  
                  getMediaDataController().loadReplyMessagesForMessages(new ArrayList<>(pinnedMessageObjects.values()), dialog_id, 0, 0, null, classGuid, null);
-@@ -25354,11 +27160,21 @@
+@@ -25354,11 +27159,21 @@
                  updateGreetInfo();
                  if (profileChannelMessageFetcher == null) {
                      profileChannelMessageFetcher = new ProfileChannelCell.ChannelMessageFetcher(currentAccount);
@@ -11355,7 +11354,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                      flagSecure.invalidate();
                  }
              }
-@@ -26759,13 +28575,22 @@
+@@ -26759,13 +28574,22 @@
          }
  
          boolean notifiedSearch = false;
@@ -11378,7 +11377,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              }
              if (messageObject.getId() > 0 && (messageObject.type == MessageObject.TYPE_SUGGEST_PHOTO || messageObject.type == MessageObject.TYPE_ACTION_WALLPAPER)) {
                  for (int i = 0; i < messages.size(); i++) {
-@@ -26954,10 +28779,15 @@
+@@ -26954,10 +28778,15 @@
              int currentMaxDate = Integer.MIN_VALUE;
  
              for (int a = 0; a < arr.size(); a++) {
@@ -11394,7 +11393,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  }
                  if (chatMode == MODE_QUICK_REPLIES) {
                      if (!(obj.getQuickReplyId() == getQuickReplyId() || TextUtils.equals(obj.getQuickReplyName(), quickReplyShortcut) || obj.messageOwner != null && obj.messageOwner.quick_reply_shortcut_id == threadMessageId)) {
-@@ -27058,18 +28888,23 @@
+@@ -27058,18 +28887,23 @@
              HashMap<String, ArrayList<MessageObject>> webpagesToReload = null;
              if (BuildVars.LOGS_ENABLED) {
                  FileLog.d("received new messages " + arr.size() + " in dialog " + dialog_id);
@@ -11422,7 +11421,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  }
                  if (chatMode == MODE_QUICK_REPLIES) {
                      if (!(obj.getQuickReplyId() == getQuickReplyId() || TextUtils.equals(obj.getQuickReplyName(), quickReplyShortcut) || obj.messageOwner != null && obj.messageOwner.quick_reply_shortcut_id == threadMessageId)) {
-@@ -27516,24 +29351,35 @@
+@@ -27516,24 +29350,35 @@
                  }
              }
          }
@@ -11470,7 +11469,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              }
          }
          if (isQuickRepliesOrWelcomeMessagesMode()) {
-@@ -27775,10 +29621,36 @@
+@@ -27775,10 +29620,36 @@
  
      private void processDeletedMessages(ArrayList<Integer> markAsDeletedMessages, long channelId, boolean sent) {
          processDeletedMessages(markAsDeletedMessages, channelId, sent, true);
@@ -11507,7 +11506,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
          final int currentTime = getConnectionsManager().getCurrentTime();
          int loadIndex = 0;
          if (ChatObject.isChannel(currentChat)) {
-@@ -28139,12 +30011,21 @@
+@@ -28139,12 +30010,21 @@
          replaceMessageObjects(messageObjects, loadIndex, remove, false);
      }
  
@@ -11529,7 +11528,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              if (pinnedOld != null) {
                  pinnedMessageObjects.put(messageObject.getId(), messageObject);
              }
-@@ -31340,11 +33221,40 @@
+@@ -31340,11 +33220,39 @@
      Bulletin.Delegate bulletinDelegate;
  
      @Override
@@ -11547,8 +11546,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +                        || smcCheck.isFeedOnlyInSecret()
 +                        || (folderId != 0 && smcCheck.isFolderHidden(folderId))
 +                        || !smcCheck.isFeedAllowed()
-+                        || !smcCheck.isFeedAllowed(folderId)
-+                        || smcCheck.getFeedMediaChannels(folderId).isEmpty();
++                        || !smcCheck.isFeedAllowed(folderId);
 +            } else {
 +                long savedDid = getSavedDialogId();
 +                shouldClose = smcCheck.isDialogHidden(dialog_id)
@@ -11570,7 +11568,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              // the chat was kept open (back stack, app in background): the bot's description is not pushed by the server
              getMessagesController().reloadFullUserIfOutdated(currentUser, classGuid, 5000);
          }
-@@ -31571,10 +33481,16 @@
+@@ -31571,10 +33479,16 @@
      @Override
      public void onPause() {
          if (channelMembershipMenu != null) channelMembershipMenu.dismissImmediately();
@@ -11587,7 +11585,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              scrimPopupWindow.setPauseNotifications(false);
              closeMenu();
          }
-@@ -31953,24 +33869,30 @@
+@@ -31953,24 +33867,30 @@
          }
  
          if (replyingMessageObject == null || threadMessageObject == replyingMessageObject) {
@@ -11629,7 +11627,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  TLRPC.TL_forumTopic topic = getMessagesController().getTopicsController().findTopic(currentChat.id, topicId);
                  if (topic != null && topic.topicStartMessage != null) {
                      replyingMessageObject = new MessageObject(currentAccount, topic.topicStartMessage, getMessagesController().getUsers(), false, false);
-@@ -32096,10 +34018,16 @@
+@@ -32096,10 +34016,16 @@
              });
          }
      }
@@ -11646,7 +11644,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
          }
          MessageObject playingMessage = MediaController.getInstance().getPlayingMessageObject();
          if (playingMessage != null && !playingMessage.isVideo()) {
-@@ -32206,10 +34134,17 @@
+@@ -32206,10 +34132,17 @@
              } else if (PhotoViewer.hasInstance() && PhotoViewer.getInstance().isOpenedFullScreenVideo()) {
                  PhotoViewer.getInstance().injectVideoPlayerToMediaController();
                  PhotoViewer.getInstance().closePhoto(false, true);
@@ -11664,7 +11662,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
      private void createDeleteMessagesAlert(final MessageObject finalSelectedObject, final MessageObject.GroupedMessages finalSelectedGroup) {
          createDeleteMessagesAlert(finalSelectedObject, finalSelectedGroup, false);
      }
-@@ -33851,11 +35786,30 @@
+@@ -33851,11 +35784,30 @@
                      MessageObject messageWithReactions = message;
                      MessageObject.GroupedMessages group = getValidGroupedMessage(message);
                      if (group != null) {
@@ -11696,7 +11694,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                      if (popupLayout.getSwipeBack() != null) {
                          popupLayout.getSwipeBack().addOnSwipeBackProgressListener(new PopupSwipeBackLayout.OnSwipeBackProgressListener() {
  
-@@ -34011,10 +35965,15 @@
+@@ -34011,10 +35963,15 @@
                          messageSeenPrivacyBulletin = null;
                      }
                      scrimPopupWindow = null;
@@ -11712,7 +11710,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                          dimBehindView(false);
                      } else {
                          scrimPopupWindowHideDimOnDismiss = true;
-@@ -34587,10 +36546,29 @@
+@@ -34587,10 +36544,29 @@
          if (added && visibleReaction != null && visibleReaction.emojicon != null) {
              AndroidUtilities.makeAccessibilityAnnouncement(LocaleController.formatString(R.string.AccDescrYouReactedWith, visibleReaction.emojicon));
          }
@@ -11742,7 +11740,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              public void run() {
                  if (withoutAnimation) {
                      return;
-@@ -34623,10 +36601,16 @@
+@@ -34623,10 +36599,16 @@
                      closeMenu();
                  }
              }
@@ -11759,7 +11757,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              updateReactionRunnable.run();
          }
          if (!withoutAnimation) {
-@@ -34663,10 +36647,15 @@
+@@ -34663,10 +36645,15 @@
                  }
              }
              chatAdapter.notifyDataSetChanged(true);
@@ -11775,7 +11773,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  message.reactionsChanged = true;
              }
              if (chatAdapter.isFiltered) {
-@@ -35674,10 +37663,19 @@
+@@ -35674,10 +37661,19 @@
              case OPTION_COPY_LINK: {
                  TLRPC.TL_channels_exportMessageLink req = new TLRPC.TL_channels_exportMessageLink();
                  if (selectedObject == replyingMessageObject && isComments) {
@@ -11795,7 +11793,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                      req.channel = MessagesController.getInputChannel(currentChat);
                      req.thread = isReplyChatComment() || isTopic;
                  }
-@@ -38437,11 +40435,112 @@
+@@ -38437,11 +40433,112 @@
                  }
                  processExternalUrl(2, urlFinal, url, cell, forceAlert, false);
              }
@@ -11908,7 +11906,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
          if (cell == null) {
              int count = chatListView.getChildCount();
              for (int a = 0; a < count; a++) {
-@@ -38484,25 +40583,44 @@
+@@ -38484,25 +40581,44 @@
                      }
                  }
              }
@@ -11957,7 +11955,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
          MediaController.getInstance().resetGoingToShowMessageObject();
          return opened;
      }
-@@ -38623,10 +40741,13 @@
+@@ -38623,10 +40739,13 @@
                  updateRowsInternal();
              }
          }
@@ -11971,7 +11969,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              int prevUserInfoRow = userInfoRow;
              int prevHintRow = hintRow;
              int prevHintRow2 = hintRow2;
-@@ -41200,10 +43321,25 @@
+@@ -41200,10 +43319,25 @@
              }
              if (actionBar.isActionModeShowed() || isReport()) {
                  processRowSelect(cell, true, touchX, touchY);
@@ -11997,7 +11995,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  if (msg != null && msg.getDialogId() != UserObject.REPLY_BOT) {
                      long did = DialogObject.getPeerDialogId(msg.messageOwner.from_id);
                      openUserProfile(did);
-@@ -42812,10 +44948,18 @@
+@@ -42812,10 +44946,18 @@
                      }
                  } else if (chatMode == MODE_PINNED || chatMode == MODE_SCHEDULED) {
                      chatActivityDelegate.openReplyMessage(id);
@@ -12016,7 +12014,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                      } else if (task_id != null) {
                          highlightTaskId = task_id;
                      } else if (messageObject.messageOwner != null && messageObject.messageOwner.reply_to != null && messageObject.messageOwner.reply_to.quote) {
-@@ -43373,10 +45517,17 @@
+@@ -43373,10 +45515,17 @@
                      fragment.setDelegate(ChatActivity.this);
                      fragment.setMessageObject(message);
                      presentFragment(fragment);
@@ -12034,7 +12032,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                      if (message.messageOwner.attachPath != null && message.messageOwner.attachPath.length() != 0) {
                          File f = new File(message.messageOwner.attachPath);
                          if (f.exists()) {
-@@ -43710,11 +45861,17 @@
+@@ -43710,11 +45859,17 @@
                  linkedChatId = message.messageOwner.replies.channel_id;
              } else {
                  maxReadId = -1;
@@ -12053,7 +12051,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
          @Override
          public boolean isAdmin(long uid) {
              if (currentChat != null && !ChatObject.isChannelAndNotMegaGroup(currentChat)) {
-@@ -47378,11 +49535,11 @@
+@@ -47378,11 +49533,11 @@
  //                        if (message.scheduled && message.type == MessageObject.TYPE_PAID_MEDIA && message.canEditMessage(currentChat)) {
  //                            items.add(LocaleController.getString(R.string.PaidMediaPriceButton));
  //                            options.add(OPTION_EDIT_PRICE);
@@ -12066,7 +12064,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                      icons.add(R.drawable.msg_report);
                  }
              } else {
-@@ -47749,11 +49906,11 @@
+@@ -47749,11 +49904,11 @@
                  if (msg != null && msg.isFactCheckable() && getMessagesController().config.canEditFactcheck.get() && ChatObject.isChannelAndNotMegaGroup(currentChat) && chatMode == MODE_DEFAULT) {
                      items.add(LocaleController.getString(msg.getFactCheck() == null ? R.string.AddFactCheck : R.string.EditFactCheck));
                      options.add(OPTION_FACT_CHECK);
@@ -13533,7 +13531,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                          long did = 0;
                          if (peer.peer.user_id != 0) {
 --- Telegram-Orig/TMessagesProj/src/main/java/org/telegram/ui/Components/SharedMediaLayout.java	2026-12-09 18:27:05.878322500 +0300
-+++ Telegram-SafeMode/TMessagesProj/src/main/java/org/telegram/ui/Components/SharedMediaLayout.java	2026-12-12 18:40:44.604000000 +0300
++++ Telegram-SafeMode/TMessagesProj/src/main/java/org/telegram/ui/Components/SharedMediaLayout.java	2026-12-13 10:12:17.217000000 +0300
 @@ -177,10 +177,11 @@
  import org.telegram.ui.Stories.recorder.StoryRecorder;
  import org.telegram.ui.ThemeActivity;
@@ -14447,7 +14445,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
      private void changeMediaFilterType() {
          MediaPage mediaPage = getMediaPage(0);
          if (mediaPage != null && mediaPage.getMeasuredHeight() > 0 && mediaPage.getMeasuredWidth() > 0) {
-@@ -3760,10 +4189,58 @@
+@@ -3760,10 +4189,61 @@
              }
          }
  
@@ -14494,6 +14492,9 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +            if (feedMediaPage != null && feedMediaPage.listView.getAdapter() != null) {
 +                feedMediaPage.listView.getAdapter().notifyDataSetChanged();
 +            }
++            if (feedMediaPage != null && feedMediaPage.emptyView != null) {
++                feedMediaPage.emptyView.showProgress(true, true);
++            }
 +            delegate.updateSelectedMediaTabText();
 +
 +            profileActivity.getMediaDataController().loadMedia(dialog_id, 50, 0, 0, feedType, topicId, 1,
@@ -14506,7 +14507,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              sharedMediaData[0].setTotalCount(0, counts[0]);
          } else if (sharedMediaData[0].filterType == FILTER_PHOTOS_ONLY) {
              sharedMediaData[0].setTotalCount(0, counts[6]);
-@@ -3871,27 +4348,31 @@
+@@ -3871,27 +4351,31 @@
          if (photoVideoChangeColumnsAnimation) {
              return;
          }
@@ -14541,7 +14542,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              }
              mediaPage.animationSupportingListView.setPadding(
                  mediaPage.animationSupportingListView.getPaddingLeft(),
-@@ -3949,11 +4430,11 @@
+@@ -3949,11 +4433,11 @@
                      mediaPage = mediaPages[i];
                      break;
                  }
@@ -14554,7 +14555,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                      mediaColumnsCount[ci] = animateToColumnsCount;
                      if (ci == 0) {
                          SharedConfig.setMediaColumnsCount(animateToColumnsCount);
-@@ -4084,10 +4565,14 @@
+@@ -4084,10 +4568,14 @@
              mediaPage.listView.stopScroll();
              animateToColumnsCount = newColumnsCount;
              mediaPage.animationSupportingListView.setVisibility(View.VISIBLE);
@@ -14569,7 +14570,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              }
              mediaPage.animationSupportingListView.setPadding(
                  mediaPage.animationSupportingListView.getPaddingLeft(),
-@@ -4117,11 +4602,11 @@
+@@ -4117,11 +4605,11 @@
                  public void onAnimationUpdate(ValueAnimator valueAnimator) {
                      photoVideoChangeColumnsProgress = (float) valueAnimator.getAnimatedValue();
                      finalMediaPage.listView.invalidate();
@@ -14582,7 +14583,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  public void onAnimationEnd(Animator animation) {
                      notificationsLocker.unlock();
                      photoVideoChangeColumnsAnimation = false;
-@@ -4659,11 +5144,16 @@
+@@ -4659,11 +5147,17 @@
                  return;
              }
              if (lastVisiblePosition + 1 >= profileActivity.getMessagesController().getSavedMessagesController().getLoadedCount()) {
@@ -14592,7 +14593,8 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +        } else if (mediaPage.selectedType == TAB_FEED_POSTS) {
 +
 +            if (feedPostsAdapter != null) {
-+                feedPostsAdapter.load(false);
++                int lastPos = mediaPage.layoutManager != null ? mediaPage.layoutManager.findLastVisibleItemPosition() : -1;
++                feedPostsAdapter.onScrolled(lastPos);
 +            }
 +        } else if (mediaPage.selectedType != TAB_RECOMMENDED_CHANNELS && mediaPage.selectedType != TAB_SAVED_MESSAGES && mediaPage.selectedType != TAB_BOT_PREVIEWS && mediaPage.selectedType != TAB_GIFTS && mediaPage.selectedType != TAB_FEED_CHANNELS) {
              final int threshold;
@@ -14600,7 +14602,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  threshold = 3;
              } else if (mediaPage.selectedType == 5) {
                  threshold = 10;
-@@ -4695,10 +5185,15 @@
+@@ -4695,10 +5189,15 @@
                  } else if (mediaPage.selectedType == TAB_POLL) {
                      type = MediaDataController.MEDIA_POLL;
                  } else {
@@ -14616,7 +14618,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                      profileActivity.getMediaDataController().loadMedia(dialog_id, 50, sharedMediaData[stype].max_id[0], 0, type, topicId, 1, profileActivity.getClassGuid(), sharedMediaData[stype].requestIndex, null, null);
                  } else if (mergeDialogId != 0 && !sharedMediaData[stype].endReached[1]) {
                      sharedMediaData[stype].loading = true;
-@@ -4709,11 +5204,17 @@
+@@ -4709,11 +5208,17 @@
              int startOffset = sharedMediaData[stype].startOffset;
              if (stype == 0) {
                  startOffset = photoVideoAdapter.getPositionForIndex(0);
@@ -14635,7 +14637,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  RecyclerListView.ViewHolder holder = recyclerView.findViewHolderForAdapterPosition(firstVisibleItem);
                  if (holder != null && (holder.getItemViewType() == VIEW_TYPE_PHOTOVIDEO || holder.getItemViewType() == VIEW_TYPE_GIF)) {
                      if (holder.itemView instanceof SharedPhotoVideoCell) {
-@@ -4729,10 +5230,17 @@
+@@ -4729,10 +5234,17 @@
                  }
              }
          }
@@ -14653,7 +14655,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
          if (selectedType == 0) {
              type = MEDIA_PHOTOVIDEO;
              if (sharedMediaData[0].filterType == FILTER_PHOTOS_ONLY) {
-@@ -4809,10 +5317,16 @@
+@@ -4809,10 +5321,16 @@
              return delegate.canSearchMembers();
          }
          if (isSearchingStories()) {
@@ -14670,7 +14672,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              !isAnyStoryPageType(type) &&
              type != TAB_VOICE &&
              type != TAB_GIF &&
-@@ -4824,20 +5338,20 @@
+@@ -4824,20 +5342,20 @@
              type != TAB_POLL // the poll adapter has no search
          );
      }
@@ -14693,7 +14695,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
      public int getSelectedTab() {
          int currentTab = scrollSlidingTextTabStrip.getCurrentTabId();
  
-@@ -4925,15 +5439,36 @@
+@@ -4925,15 +5443,36 @@
              storiesAdapter.destroy();
          }
          if (archivedStoriesAdapter != null && archivedStoriesAdapter.storiesList != null) {
@@ -14731,7 +14733,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
      private void checkCurrentTabValid() {
          int id = scrollSlidingTextTabStrip.getCurrentTabId();
          if (!scrollSlidingTextTabStrip.hasTab(id)) {
-@@ -4951,10 +5486,15 @@
+@@ -4951,10 +5490,15 @@
                  hadMedia = true;
                  break;
              }
@@ -14747,7 +14749,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
  //            scrollSlidingTextTabStrip.resetTab();
  //        }
          checkCurrentTabValid();
-@@ -4962,10 +5502,15 @@
+@@ -4962,10 +5506,15 @@
              loadFastScrollData(false);
          }
      }
@@ -14763,7 +14765,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
          }
          for (int k = 0; k < supportedFastScrollTypes.length; k++) {
              int type = supportedFastScrollTypes[k];
-@@ -5234,24 +5779,14 @@
+@@ -5234,24 +5783,14 @@
              args.putBoolean("onlySelect", true);
              args.putBoolean("canSelectTopics", true);
              args.putInt("dialogsType", DialogsActivity.DIALOGS_TYPE_FORWARD);
@@ -14792,7 +14794,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  if (savedDialogsAdapter != null) {
                      savedDialogsAdapter.unselectAll();
                  }
-@@ -5303,14 +5838,16 @@
+@@ -5303,14 +5842,16 @@
                  }
                  return true;
              });
@@ -14811,7 +14813,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              if (DialogObject.isEncryptedDialog(dialogId)) {
                  args.putInt("enc_id", DialogObject.getEncryptedChatId(dialogId));
              } else if (DialogObject.isUserDialog(dialogId)) {
-@@ -5864,13 +6401,13 @@
+@@ -5864,13 +6405,13 @@
          return closeActionMode(true);
      }
  
@@ -14828,7 +14830,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              if (botPreviewsContainer != null) {
                  botPreviewsContainer.unselectAll();
                  botPreviewsContainer.updateSelection(true);
-@@ -6026,22 +6563,62 @@
+@@ -6026,22 +6567,62 @@
              int requestIndex = (Integer) args[7];
              int type = (Integer) args[4];
              boolean fromStart = (boolean) args[6];
@@ -14893,7 +14895,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                      adapter = photoVideoAdapter;
                  } else if (type == 1) {
                      adapter = documentsAdapter;
-@@ -6055,10 +6632,15 @@
+@@ -6055,10 +6636,15 @@
                      adapter = gifAdapter;
                  } else if (type == TAB_POLL) {
                      adapter = pollAdapter;
@@ -14909,7 +14911,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  if (adapter != null) {
                      oldItemCount = adapter.getItemCount();
                      if (adapter instanceof RecyclerListView.SectionsAdapter) {
-@@ -6073,10 +6655,16 @@
+@@ -6073,10 +6659,16 @@
                  SparseBooleanArray addedMesages = new SparseBooleanArray();
  
                  if (fromStart) {
@@ -14926,7 +14928,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                              addedMesages.put(message.getId(), true);
                              sharedMediaData[type].startOffset--;
                              if (sharedMediaData[type].startOffset < 0) {
-@@ -6089,10 +6677,16 @@
+@@ -6089,10 +6681,16 @@
                          sharedMediaData[type].startOffset = 0;
                      }
                  } else {
@@ -14943,7 +14945,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                              sharedMediaData[type].endLoadingStubs--;
                              if (sharedMediaData[type].endLoadingStubs < 0) {
                                  sharedMediaData[type].endLoadingStubs = 0;
-@@ -6102,17 +6696,31 @@
+@@ -6102,17 +6700,31 @@
                      if (sharedMediaData[type].loadingAfterFastScroll && sharedMediaData[type].messages.size() > 0) {
                          sharedMediaData[type].min_id = sharedMediaData[type].messages.get(0).getId();
                      }
@@ -14976,7 +14978,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                      profileActivity.getMediaDataController().loadMedia(mergeDialogId, 50, sharedMediaData[type].max_id[1], 0, type, topicId, 1, profileActivity.getClassGuid(), sharedMediaData[type].requestIndex, null, null);
                  }
                  if (adapter != null) {
-@@ -6157,19 +6765,35 @@
+@@ -6157,19 +6769,62 @@
                          } else {
                              saveScrollPosition();
                          }
@@ -14992,6 +14994,33 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +                }
 +                if (type == MediaDataController.MEDIA_AUDIO && org.telegram.messenger.SecretModeController.isVirtualFeed(dialog_id)) {
 +                    MediaController.getInstance().feedAppendVoicePlaylist(arr, dialog_id, sharedMediaData[type].endReached[0]);
++                }
++                // Safemode: синхронизируем анимацию загрузки и дозагружаем, если порция была полностью скрыта
++                if (org.telegram.messenger.SecretModeController.isVirtualFeed(dialog_id) && !searching) {
++                    if (!arr.isEmpty() && !sharedMediaData[type].loading && sharedMediaData[type].messages.isEmpty() && !sharedMediaData[type].endReached[0]) {
++                        sharedMediaData[type].loading = true;
++                        int nextLoadType = type;
++                        if (type == 0) {
++                            if (sharedMediaData[0].filterType == FILTER_PHOTOS_ONLY) {
++                                nextLoadType = MediaDataController.MEDIA_PHOTOS_ONLY;
++                            } else if (sharedMediaData[0].filterType == FILTER_VIDEOS_ONLY) {
++                                nextLoadType = MediaDataController.MEDIA_VIDEOS_ONLY;
++                            }
++                        }
++                        profileActivity.getMediaDataController().loadMedia(dialog_id, 50, sharedMediaData[type].max_id[0], 0, nextLoadType, topicId, 1, profileActivity.getClassGuid(), sharedMediaData[type].requestIndex, null, null);
++                    }
++                    if (mediaPages != null) {
++                        for (int p = 0; p < mediaPages.length; p++) {
++                            if (mediaPages[p] == null || mediaPages[p].emptyView == null) {
++                                continue;
++                            }
++                            int pageDataType = mediaPages[p].selectedType == TAB_POLL ? MEDIA_POLL : mediaPages[p].selectedType;
++                            if (pageDataType == type) {
++                                mediaPages[p].emptyView.showProgress(
++                                        sharedMediaData[type].loading && sharedMediaData[type].messages.isEmpty(), true);
++                            }
++                        }
++                    }
 +                }
 +                // Safemode end
                  if (sharedMediaData[type].loadingAfterFastScroll) {
@@ -15013,7 +15042,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                      if (type == 0) {
                          adapter = photoVideoAdapter;
                      } else if (type == 1) {
-@@ -6183,10 +6807,15 @@
+@@ -6183,10 +6838,15 @@
                      } else if (type == 5) {
                          adapter = gifAdapter;
                      } else if (type == TAB_POLL) {
@@ -15029,7 +15058,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                              if (mediaPages[a] != null && mediaPages[a].listView != null && mediaPages[a].listView.getAdapter() == adapter) {
                                  mediaPages[a].listView.stopScroll();
                              }
-@@ -6204,28 +6833,37 @@
+@@ -6204,28 +6864,37 @@
              TLRPC.Chat currentChat = null;
              if (DialogObject.isChatDialog(dialog_id)) {
                  currentChat = profileActivity.getMessagesController().getChat(-dialog_id);
@@ -15075,7 +15104,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                      }
                  }
              }
-@@ -6266,12 +6904,21 @@
+@@ -6266,12 +6935,21 @@
              long uid = (Long) args[0];
              if (uid == dialog_id) {
                  ArrayList<MessageObject> arr = (ArrayList<MessageObject>) args[1];
@@ -15097,7 +15126,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                      }
                      int type = MediaDataController.getMediaType(obj.messageOwner);
                      if (type == -1) {
-@@ -6364,10 +7011,28 @@
+@@ -6364,10 +7042,29 @@
                      }
                  }
              }
@@ -15106,6 +15135,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +
 +            if (feedPostsAdapter != null && feedPostsAdapter.ownsList(list)) {
 +                feedPostsAdapter.rebuildMerged();
++                feedPostsAdapter.onListUpdated(list);
 +                final MediaPage feedPostsPage = getMediaPage(TAB_FEED_POSTS);
 +                if (feedPostsPage != null) {
 +                    AndroidUtilities.notifyDataSetChanged(feedPostsPage.listView);
@@ -15126,7 +15156,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  page.fastScrollEnabled = list.getCount() > 0;
                  updateFastScrollVisibility(page, true);
              }
-@@ -6409,10 +7074,17 @@
+@@ -6409,10 +7106,17 @@
                  checkCurrentTabValid();
                  onSelectedTabChanged();
              }
@@ -15144,7 +15174,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              if (dialogId == dialog_id) {
                  updateTabs(true);
              }
-@@ -6427,10 +7099,138 @@
+@@ -6427,10 +7131,154 @@
                      if (mediaPages[i].selectedType == TAB_GROUPUSERS) {
                          AndroidUtilities.updateVisibleRows(mediaPages[i].listView);
                      }
@@ -15278,12 +15308,28 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +                pollAdapter.onSecretModeUpdated();
 +            }
 +            updateTabs(true);
++            if (mediaPages != null && !searching) {
++                for (int p = 0; p < mediaPages.length; p++) {
++                    if (mediaPages[p] == null || mediaPages[p].emptyView == null) {
++                        continue;
++                    }
++                    if (mediaPages[p].selectedType == TAB_FEED_POSTS) {
++                        mediaPages[p].emptyView.showProgress(feedPostsAdapter != null && feedPostsAdapter.isLoading(), true);
++                    } else if (org.telegram.messenger.SecretModeController.isVirtualFeed(dialog_id)) {
++                        int pageDataType = mediaPages[p].selectedType == TAB_POLL ? MEDIA_POLL : mediaPages[p].selectedType;
++                        if (pageDataType >= 0 && pageDataType < sharedMediaData.length) {
++                            mediaPages[p].emptyView.showProgress(
++                                    sharedMediaData[pageDataType].loading && sharedMediaData[pageDataType].messages.isEmpty(), true);
++                        }
++                    }
++                }
++            }
          } else if (id == NotificationCenter.didUpdatePollResults) {
              long pollId = (Long) args[0];
              TLRPC.TL_poll poll = (TLRPC.TL_poll) args[1];
              TLRPC.PollResults results = (TLRPC.PollResults) args[2];
              for (int i = 0; i < mediaPages.length; ++i) {
-@@ -6779,14 +7579,81 @@
+@@ -6779,14 +7627,81 @@
      }
  
      private long giftsLastHash;
@@ -15365,7 +15411,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
          }
          boolean hasRecommendations = false;
          boolean hasSavedDialogs = false;
-@@ -6814,10 +7681,24 @@
+@@ -6814,10 +7729,24 @@
              changed++;
          } else if (giftsContainer != null && hasGifts && giftsLastHash != giftsContainer.getLastEmojisHash()) {
              changed++;
@@ -15390,7 +15436,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              }
              if ((hasMedia[0] <= 0) == scrollSlidingTextTabStrip.hasTab(TAB_PHOTOVIDEO)) {
                  changed++;
-@@ -6906,10 +7787,14 @@
+@@ -6906,10 +7835,14 @@
                  tabs.add(new Pair(TAB_STORIES, getString(R.string.ProfileStories)));
                  scrollSlidingTextTabStrip.animationDuration = 420;
              }
@@ -15405,15 +15451,15 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                      tabs.add(new Pair(TAB_ARCHIVED_STORIES, getString(R.string.ProfileArchivedStories)));
                      scrollSlidingTextTabStrip.animationDuration = 420;
                  } else {
-@@ -7000,22 +7885,46 @@
+@@ -7000,22 +7933,46 @@
                      }
                  }
                  if (index >= 0) {
                      final Pair<Integer, CharSequence> tab = tabs.remove(index);
                      tabs.add(0, tab);
 +
-                 }
-             }
++                }
++            }
 +
 +            if (org.telegram.messenger.SecretModeController.isVirtualFeed(dialog_id)) {
 +                // Safemode;
@@ -15422,12 +15468,12 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +                String feedSourcesTabName = getString(R.string.feed_configure_sources);
 +                if (feedSourcesTabCount > 0) {
 +                    feedSourcesTabName = feedSourcesTabName + " " + feedSourcesTabCount;
-+                }
+                 }
 +                tabs.add(0, new Pair(TAB_FEED_CHANNELS, feedSourcesTabName));
 +                // Safemode end
 +
 +                tabs.add(Math.min(1, tabs.size()), new Pair(TAB_FEED_POSTS, getString(R.string.ProfileStories)));
-+            }
+             }
 +
              if (!tabs.isEmpty()) {
                  firstTab = tabs.get(0).first;
@@ -15452,7 +15498,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
          }
          wasReordering = scrollSlidingTextTabStrip.isReordering();
          scrollSlidingTextTabStrip.finishAddingTabs();
-@@ -7131,13 +8040,28 @@
+@@ -7131,13 +8088,28 @@
                              if (currentAdapter != pollAdapter) {
                                  recycleAdapter(currentAdapter);
                                  pollAdapter.listView = mediaPages[a].listView;
@@ -15481,7 +15527,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                      if (mediaPages[a].selectedType == TAB_FILES) {
                          sections = true;
                          if (currentAdapter != documentsSearchAdapter) {
-@@ -7263,10 +8187,29 @@
+@@ -7263,10 +8235,29 @@
                  sections = true;
                  if (currentAdapter != chatUsersAdapter) {
                      recycleAdapter(currentAdapter);
@@ -15511,7 +15557,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  if (currentAdapter != adapter) {
                      recycleAdapter(currentAdapter);
                      mediaPages[a].listView.setAdapter(adapter);
-@@ -7344,11 +8287,16 @@
+@@ -7344,11 +8335,16 @@
                  mediaPages[a].removeView(botPreviewsContainer);
              }
              if (giftsContainer != null && mediaPages[a].selectedType != TAB_GIFTS && giftsContainer.getParent() == mediaPages[a]) {
@@ -15529,14 +15575,16 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  } else {
                      searchItemState = 0;
                      if (searchItem != null) {
-@@ -7404,26 +8352,39 @@
+@@ -7404,26 +8400,53 @@
  
              } else if (mediaPages[a].selectedType == TAB_BOT_PREVIEWS) {
  
              } else if (mediaPages[a].selectedType == TAB_GIFTS) {
  
 +            } else if (mediaPages[a].selectedType == TAB_FEED_CHANNELS) {
-+
++                if (mediaPages[a].emptyView != null) {
++                    mediaPages[a].emptyView.showProgress(false, animated);
++                }
 +            } else if (mediaPages[a].selectedType == TAB_FEED_POSTS) {
 +
 +                if (feedPostsAdapter != null) {
@@ -15552,27 +15600,46 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  if (type == TAB_POLL) {
                      type = MEDIA_POLL;
                  }
-                 if (!sharedMediaData[type].loading && !sharedMediaData[type].endReached[0] && sharedMediaData[type].messages.isEmpty()) {
-                     sharedMediaData[type].loading = true;
-                     documentsAdapter.notifyDataSetChanged();
-+                    int loadType = type;
-                     if (type == 0) {
-                         if (sharedMediaData[0].filterType == FILTER_PHOTOS_ONLY) {
+-                if (!sharedMediaData[type].loading && !sharedMediaData[type].endReached[0] && sharedMediaData[type].messages.isEmpty()) {
+-                    sharedMediaData[type].loading = true;
+-                    documentsAdapter.notifyDataSetChanged();
+-                    if (type == 0) {
+-                        if (sharedMediaData[0].filterType == FILTER_PHOTOS_ONLY) {
 -                            type = MediaDataController.MEDIA_PHOTOS_ONLY;
-+                            loadType = MediaDataController.MEDIA_PHOTOS_ONLY;
-                         } else if (sharedMediaData[0].filterType == FILTER_VIDEOS_ONLY) {
+-                        } else if (sharedMediaData[0].filterType == FILTER_VIDEOS_ONLY) {
 -                            type = MediaDataController.MEDIA_VIDEOS_ONLY;
-+                            loadType = MediaDataController.MEDIA_VIDEOS_ONLY;
-                         }
+-                        }
++                if (type >= 0 && type < sharedMediaData.length) {
++                    if (!sharedMediaData[type].loading && !sharedMediaData[type].endReached[0] && sharedMediaData[type].messages.isEmpty()) {
++                        sharedMediaData[type].loading = true;
++                        documentsAdapter.notifyDataSetChanged();
++                        if (mediaPages[a].listView != null && mediaPages[a].listView.getAdapter() != null && mediaPages[a].listView.getAdapter() != documentsAdapter) {
++                            mediaPages[a].listView.getAdapter().notifyDataSetChanged();
++                        }
++                        int loadType = type;
++                        if (type == 0) {
++                            if (sharedMediaData[0].filterType == FILTER_PHOTOS_ONLY) {
++                                loadType = MediaDataController.MEDIA_PHOTOS_ONLY;
++                            } else if (sharedMediaData[0].filterType == FILTER_VIDEOS_ONLY) {
++                                loadType = MediaDataController.MEDIA_VIDEOS_ONLY;
++                            }
++                        }
++                        profileActivity.getMediaDataController().loadMedia(dialog_id, 50, 0, 0, loadType, topicId, 1, profileActivity.getClassGuid(), sharedMediaData[type].requestIndex, null, null);
++                    }
++                    // Safemode: показываем анимацию загрузки, пока не получен ответ от каналов ленты
++                    if (org.telegram.messenger.SecretModeController.isVirtualFeed(dialog_id)
++                            && !searching && mediaPages[a].emptyView != null) {
++                        mediaPages[a].emptyView.showProgress(
++                                sharedMediaData[type].loading && sharedMediaData[type].messages.isEmpty(), animated);
                      }
 -                    profileActivity.getMediaDataController().loadMedia(dialog_id, 50, 0, 0, type, topicId, 1, profileActivity.getClassGuid(), sharedMediaData[type].requestIndex, null, null);
-+                    profileActivity.getMediaDataController().loadMedia(dialog_id, 50, 0, 0, loadType, topicId, 1, profileActivity.getClassGuid(), sharedMediaData[type].requestIndex, null, null);
++                    // Safemode end
                  }
              }
              if (mediaPages[a].selectedType == TAB_STORIES || isStoryAlbumPageType(mediaPages[a].selectedType)) {
                  final StickerEmptyView emptyView = mediaPages[a].emptyView;
                  final boolean isAlbum = isStoryAlbumPageType(mediaPages[a].selectedType);
-@@ -7634,15 +8595,19 @@
+@@ -7634,15 +8657,19 @@
              options.show();
  
              return true;
@@ -15594,7 +15661,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
          }
          if (forwardItem != null) {
              forwardItem.setVisibility(getClosestTab() != TAB_STORIES && getClosestTab() != TAB_BOT_PREVIEWS && getClosestTab() != TAB_GIFTS ? View.VISIBLE : View.GONE);
-@@ -7690,51 +8655,52 @@
+@@ -7690,51 +8717,52 @@
          if (isActionModeShowed) {
              if (selectedMode == TAB_STORIES && !canEditStories()) {
                  return;
@@ -15664,7 +15731,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              if (selectedMode == TAB_PHOTOVIDEO) {
                  int i = index - sharedMediaData[selectedMode].startOffset;
                  if (i >= 0 && i < sharedMediaData[selectedMode].messages.size()) {
-@@ -7819,10 +8785,23 @@
+@@ -7819,10 +8847,23 @@
                  profileActivity.getOrCreateStoryViewer().open(getContext(), message.getId(), storiesList, StoriesListPlaceProvider.of(mediaPages[a].listView).with(forward -> {
                      if (forward) {
                          storiesList.load(false, 30);
@@ -15688,7 +15755,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
          updateForwardItem();
      }
  
-@@ -8010,11 +8989,11 @@
+@@ -8010,11 +9051,11 @@
                          }
                          SharedLinkCell sharedLinkCell = (SharedLinkCell) holder.itemView;
                          MessageObject messageObject = messageObjects.get(position);
@@ -15701,7 +15768,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                          }
                          break;
                      }
-@@ -8129,13 +9108,26 @@
+@@ -8129,13 +9170,26 @@
                          view = new SharedAudioCell(mContext, SharedAudioCell.VIEW_TYPE_DEFAULT, resourcesProvider) {
                              @Override
                              public boolean needPlayMessage(MessageObject messageObject) {
@@ -15729,7 +15796,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                                  return false;
                              }
                          };
-@@ -8159,11 +9151,11 @@
+@@ -8159,11 +9213,11 @@
                      if (!(holder.itemView instanceof SharedDocumentCell)) return;
                      SharedDocumentCell sharedDocumentCell = (SharedDocumentCell) holder.itemView;
                      MessageObject messageObject = messageObjects.get(position - sharedMediaData[currentType].startOffset);
@@ -15742,7 +15809,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                      }
                      break;
                  }
-@@ -8171,11 +9163,11 @@
+@@ -8171,11 +9225,11 @@
                      if (!(holder.itemView instanceof SharedAudioCell)) return;
                      SharedAudioCell sharedAudioCell = (SharedAudioCell) holder.itemView;
                      MessageObject messageObject = messageObjects.get(position - sharedMediaData[currentType].startOffset);
@@ -15755,7 +15822,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                      }
                      break;
                  }
-@@ -8496,11 +9488,11 @@
+@@ -8496,11 +9550,11 @@
                  if (index >= 0 && index < messageObjects.size()) {
                      MessageObject messageObject = messageObjects.get(index);
                      boolean animated = messageObject.getId() == oldMessageId;
@@ -15768,7 +15835,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                      }
                      cell.setMessageObject(messageObject, parentCount);
                  } else {
-@@ -8668,10 +9660,13 @@
+@@ -8668,10 +9722,13 @@
  
      private void jumpToDate(int type, int messageId, int startOffset, boolean scrollToPosition) {
          sharedMediaData[type].messages.clear();
@@ -15782,7 +15849,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
          sharedMediaData[type].startReached = false;
          sharedMediaData[type].startOffset = startOffset;
          sharedMediaData[type].endLoadingStubs = sharedMediaData[type].getTotalCount() - startOffset - 1;
-@@ -9042,24 +10037,367 @@
+@@ -9042,24 +10099,367 @@
                      }
                  }
              };
@@ -16007,14 +16074,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +                notifyDataSetChanged();
 +            }
 +        }
- 
--        private void regroup() {
--            groupedByDay.clear();
--            final ArrayList<MessageObject> messageObjects = sharedMediaData[MEDIA_POLL].getMessages();
--            int lastDateKey = 0;
--            for (int i = 0; i < messageObjects.size(); ++i) {
--                final MessageObject messageObject = messageObjects.get(i);
--                if (messageObject.dateKeyInt != lastDateKey) {
++
 +        public void loadMoreSearch() {
 +            if (pollSearchQuery == null || pollSearchServerQuery == null) {
 +                return;
@@ -16074,7 +16134,14 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +        }
 +        return false;
 +    }
-+
+ 
+-        private void regroup() {
+-            groupedByDay.clear();
+-            final ArrayList<MessageObject> messageObjects = sharedMediaData[MEDIA_POLL].getMessages();
+-            int lastDateKey = 0;
+-            for (int i = 0; i < messageObjects.size(); ++i) {
+-                final MessageObject messageObject = messageObjects.get(i);
+-                if (messageObject.dateKeyInt != lastDateKey) {
 +    private String pollNormalizeForSearch(CharSequence text) {
 +        if (text == null) {
 +            return " ";
@@ -16158,7 +16225,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              pollsToCheck.clear();
              for (int i = 0; i < listView.getChildCount(); ++i) {
                  final View child = listView.getChildAt(i);
-@@ -9116,10 +10454,15 @@
+@@ -9116,10 +10516,15 @@
          }
  
          @NonNull
@@ -16174,7 +16241,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                      @Override
                      public boolean isPressed() {
                          return false;
-@@ -9146,17 +10489,24 @@
+@@ -9146,17 +10551,24 @@
              }
          }
  
@@ -16200,7 +16267,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
          @Override
          public boolean isEnabled(RecyclerView.ViewHolder holder) {
              return false;
-@@ -9177,10 +10527,28 @@
+@@ -9177,10 +10589,28 @@
          public MediaSearchAdapter(Context context, int type) {
              mContext = context;
              currentType = type;
@@ -16229,7 +16296,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  return;
              }
              if (reqId != 0) {
-@@ -9213,10 +10581,19 @@
+@@ -9213,10 +10643,19 @@
                  } else {
                      req.flags |= 2;
                      req.top_msg_id = (int) topicId;
@@ -16249,7 +16316,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              }
              final int currentReqId = ++lastReqId;
              searchesInProgress++;
-@@ -9262,10 +10639,138 @@
+@@ -9262,10 +10701,138 @@
                  });
              }, ConnectionsManager.RequestFlagFailOnServerErrors);
              profileActivity.getConnectionsManager().bindRequestToGuid(reqId, profileActivity.getClassGuid());
@@ -16388,7 +16455,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  AndroidUtilities.cancelRunOnUIThread(searchRunnable);
                  searchRunnable = null;
              }
-@@ -9283,21 +10788,38 @@
+@@ -9283,21 +10850,38 @@
                      if (reqId != 0) {
                          profileActivity.getConnectionsManager().cancelRequest(reqId, true);
                          reqId = 0;
@@ -16428,7 +16495,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                      } else if (currentType == 3) {
                          queryServerSearch(query, 0, dialog_id, topicId);
                      }
-@@ -9322,10 +10844,17 @@
+@@ -9322,10 +10906,17 @@
  
                              ArrayList<MessageObject> resultArray = new ArrayList<>();
  
@@ -16446,7 +16513,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                                      String name = messageObject.getDocumentName();
                                      if (name == null || name.length() == 0) {
                                          continue;
-@@ -9364,10 +10893,110 @@
+@@ -9364,10 +10955,110 @@
                              }
  
                              updateSearchResults(resultArray);
@@ -16557,7 +16624,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
          }
  
          private void updateSearchResults(final ArrayList<MessageObject> documents) {
-@@ -9375,10 +11004,27 @@
+@@ -9375,10 +11066,27 @@
                  if (!searching) {
                      return;
                  }
@@ -16585,7 +16652,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  if (searchesInProgress == 0 || count != 0) {
                      switchToCurrentSelectedMode(false);
                  }
-@@ -9443,11 +11089,19 @@
+@@ -9443,11 +11151,19 @@
                  view = new SharedAudioCell(mContext, SharedAudioCell.VIEW_TYPE_DEFAULT, resourcesProvider) {
                      @Override
                      public boolean needPlayMessage(MessageObject messageObject) {
@@ -16606,7 +16673,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                              }
                              return result;
                          } else if (messageObject.isMusic()) {
-@@ -9470,31 +11124,31 @@
+@@ -9470,31 +11186,31 @@
                  if (!(holder.itemView instanceof SharedDocumentCell)) return;
                  SharedDocumentCell sharedDocumentCell = (SharedDocumentCell) holder.itemView;
                  MessageObject messageObject = getItem(position);
@@ -16641,7 +16708,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  }
              }
          }
-@@ -9562,11 +11216,11 @@
+@@ -9562,11 +11278,11 @@
                  if (document != null) {
                      if (!(holder.itemView instanceof ContextLinkCell)) return;
                      ContextLinkCell cell = (ContextLinkCell) holder.itemView;
@@ -16654,7 +16721,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                      }
                  }
              }
-@@ -9877,10 +11531,38 @@
+@@ -9877,10 +11593,38 @@
  
              AndroidUtilities.cancelRunOnUIThread(searchRunnable);
              AndroidUtilities.runOnUIThread(searchRunnable, lastReaction != null ? 60 : 600);
@@ -16693,7 +16760,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              loading = true;
              sendRequest();
          }
-@@ -9915,43 +11597,66 @@
+@@ -9915,43 +11659,66 @@
                      }
                      TLRPC.messages_Messages r = (TLRPC.messages_Messages) res;
                      MessagesController.getInstance(currentAccount).putUsers(r.users, false);
@@ -16760,7 +16827,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  }, false);
              } else {
                  request.run();
-@@ -10082,10 +11787,22 @@
+@@ -10082,10 +11849,22 @@
              final MessagesController.ChannelRecommendations rec = MessagesController.getInstance(profileActivity.getCurrentAccount()).getChannelRecommendations(dialog_id);
              chats.clear();
              if (rec != null) {
@@ -16783,7 +16850,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                      } else {
                          chats.add(obj);
                      }
-@@ -10325,11 +12042,21 @@
+@@ -10325,11 +12104,21 @@
                  int oldCount = getItemCount();
                  if (error == null) {
                      TLRPC.messages_Chats res = (TLRPC.messages_Chats) response;
@@ -16806,7 +16873,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  }
  
                  for (int a = 0; a < mediaPages.length; a++) {
-@@ -10347,10 +12074,25 @@
+@@ -10347,10 +12136,25 @@
                  notifyDataSetChanged();
              }));
              profileActivity.getConnectionsManager().bindRequestToGuid(reqId, profileActivity.getClassGuid());
@@ -16832,7 +16899,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  profileActivity.getConnectionsManager().cancelRequest(reqId, true);
                  reqId = 0;
              }
-@@ -10470,10 +12212,15 @@
+@@ -10470,10 +12274,15 @@
              }
          }
      }
@@ -16848,7 +16915,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              if (adapter != null && adapter.storiesList != null) {
                  return adapter.storiesList.getCount();
              }
-@@ -10781,11 +12528,11 @@
+@@ -10781,11 +12590,11 @@
                  cell.isStoryPinned = messageObject != null && storiesList.isPinned(messageObject.getId());
                  cell.setReorder(isBot() || cell.isStoryPinned);
                  cell.isSearchingHashtag = isSearchingStories();
@@ -16861,7 +16928,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  }
                  cell.setReordering(inAlbumStoriesReorder, false);
              }
-@@ -10926,10 +12673,420 @@
+@@ -10926,10 +12735,431 @@
  
              applyingReorder = false;
          }
@@ -17074,6 +17141,17 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +                        && mediaPages[i].listView.getAdapter() != null) {
 +                    AndroidUtilities.notifyDataSetChanged(mediaPages[i].listView);
 +                }
++                if (mediaPages[i] != null && mediaPages[i].emptyView != null && !searching) {
++                    if (mediaPages[i].selectedType == TAB_FEED_POSTS) {
++                        mediaPages[i].emptyView.showProgress(feedPostsAdapter != null && feedPostsAdapter.isLoading(), true);
++                    } else {
++                        int pageDataType = mediaPages[i].selectedType == TAB_POLL ? MEDIA_POLL : mediaPages[i].selectedType;
++                        if (pageDataType >= 0 && pageDataType < sharedMediaData.length) {
++                            mediaPages[i].emptyView.showProgress(
++                                    sharedMediaData[pageDataType].loading && sharedMediaData[pageDataType].messages.isEmpty(), true);
++                        }
++                    }
++                }
 +            }
 +        }
 +    }
@@ -17282,7 +17360,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
          private Context mContext;
          private TLRPC.ChatFull chatInfo;
          private ArrayList<Integer> sortedUsers;
-@@ -11040,10 +13197,339 @@
+@@ -11040,10 +13270,433 @@
              }
              return VIEW_TYPE_GROUPUSER;
          }
@@ -17344,6 +17422,11 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +                    linkIds.add(list.link());
 +                }
 +            }
++            if (lists.isEmpty()) {
++                feedPostsPumpScheduled = false;
++                AndroidUtilities.cancelRunOnUIThread(feedPostsPumpRunnable);
++                feedPostsLastProgress = 0;
++            }
 +            rebuildMerged();
 +        }
 +
@@ -17387,6 +17470,9 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +            if (feedPostsStalled()) {
 +                return false;
 +            }
++            if (feedPostsPumpScheduled) {
++                return true;
++            }
 +            // Safemode end
 +            for (int i = 0; i < lists.size(); i++) {
 +                StoriesController.StoriesList list = lists.get(i);
@@ -17402,15 +17488,21 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +        private static final int FEED_POSTS_PAGE = 100;
 +
 +        private static final int FEED_POSTS_MIN_INTERVAL_MS = 300;
++        private static final int FEED_POSTS_SAME_CHANNEL_COOLDOWN_MS = 450;
 +
 +        private static final int FEED_POSTS_PARALLEL = 3;
++        private static final int FEED_POSTS_WINDOW_STEP = 150;
++        private static final int FEED_POSTS_MAX_EMPTY_RETRIES = 2;
 +
 +        private long feedPostsLastSent;
 +        private boolean feedPostsPumpScheduled;
++        private int feedPostsWindowLimit = FEED_POSTS_WINDOW_STEP;
 +
 +        private final java.util.HashSet<Long> feedPostsForce = new java.util.HashSet<>();
 +
 +        private final java.util.HashMap<Long, Long> feedPostsSentAt = new java.util.HashMap<>();
++        private final java.util.HashMap<Long, Integer> feedPostsLastCount = new java.util.HashMap<>();
++        private final java.util.HashMap<Long, Integer> feedPostsEmptyRetries = new java.util.HashMap<>();
 +        private final Runnable feedPostsPumpRunnable = () -> {
 +            feedPostsPumpScheduled = false;
 +            feedPostsPump();
@@ -17421,6 +17513,9 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +                return;
 +            }
 +            if (force) {
++                feedPostsWindowLimit = FEED_POSTS_WINDOW_STEP;
++                feedPostsEmptyRetries.clear();
++                feedPostsLastCount.clear();
 +                for (int i = 0; i < lists.size(); i++) {
 +                    StoriesController.StoriesList list = lists.get(i);
 +                    if (list != null) {
@@ -17428,11 +17523,47 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +                    }
 +                }
 +            }
++            feedPostsProgress();
 +            feedPostsPump();
++            feedPostsNotifyProgress();
++        }
++
++        public void onScrolled(int lastVisiblePosition) {
++            if (isSupporting) {
++                return;
++            }
++            if (lastVisiblePosition >= 0 && (lastVisiblePosition + 40 >= feedPostsWindowLimit || lastVisiblePosition + 20 >= merged.size())) {
++                int nextLimit = Math.max(feedPostsWindowLimit, lastVisiblePosition + FEED_POSTS_WINDOW_STEP);
++                if (nextLimit > feedPostsWindowLimit) {
++                    feedPostsWindowLimit = nextLimit;
++                    feedPostsEmptyRetries.clear();
++                }
++            }
++            feedPostsProgress();
++            feedPostsPump();
++            feedPostsNotifyProgress();
++        }
++
++        public void onListUpdated(StoriesController.StoriesList list) {
++            if (isSupporting || list == null) {
++                return;
++            }
++            Integer prev = feedPostsLastCount.get(list.dialogId);
++            if (list.done) {
++                feedPostsEmptyRetries.remove(list.dialogId);
++            } else if (prev != null && list.messageObjects.size() > prev) {
++                feedPostsEmptyRetries.put(list.dialogId, 0);
++            } else if (prev != null && !list.isLoading()) {
++                Integer curRetries = feedPostsEmptyRetries.get(list.dialogId);
++                feedPostsEmptyRetries.put(list.dialogId, (curRetries == null ? 0 : curRetries) + 1);
++            }
++            feedPostsPump();
++            feedPostsNotifyProgress();
 +        }
 +
 +        private void feedPostsPump() {
 +            if (isSupporting || lists.isEmpty()) {
++                feedPostsLastProgress = 0;
 +                return;
 +            }
 +            int inFlight = 0;
@@ -17452,9 +17583,17 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +                feedPostsSchedule(wait);
 +                return;
 +            }
-+            final int edge = merged.isEmpty() ? 0 : feedPostDate(merged.get(merged.size() - 1));
++            final int edge;
++            if (merged.isEmpty()) {
++                edge = 0;
++            } else {
++                final int edgeIdx = Math.min(merged.size() - 1, Math.max(0, feedPostsWindowLimit - 1));
++                edge = feedPostDate(merged.get(edgeIdx));
++            }
 +            StoriesController.StoriesList target = null;
 +            int targetDate = -1;
++            boolean targetIsInitial = false;
++            long minCooldownWait = Long.MAX_VALUE;
 +            for (int i = 0; i < lists.size(); i++) {
 +                StoriesController.StoriesList list = lists.get(i);
 +                if (list == null || list.isLoading()) {
@@ -17464,29 +17603,57 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +                if (list.done && !listForced) {
 +                    continue;
 +                }
-+
-+                final Long listSentAt = feedPostsSentAt.get(list.dialogId);
-+                if (!listForced && listSentAt != null && now - listSentAt < FEED_POSTS_MIN_INTERVAL_MS * 2L) {
++                final Integer retries = feedPostsEmptyRetries.get(list.dialogId);
++                if (!listForced && retries != null && retries >= FEED_POSTS_MAX_EMPTY_RETRIES) {
 +                    continue;
++                }
++                final Long listSentAt = feedPostsSentAt.get(list.dialogId);
++                if (!listForced && listSentAt != null) {
++                    long elapsed = now - listSentAt;
++                    if (elapsed < FEED_POSTS_SAME_CHANNEL_COOLDOWN_MS) {
++                        minCooldownWait = Math.min(minCooldownWait, FEED_POSTS_SAME_CHANNEL_COOLDOWN_MS - elapsed);
++                        continue;
++                    }
 +                }
 +                final int oldest = feedPostsOldestDate(list);
-+                if (!listForced && oldest > 0 && edge > 0 && oldest < edge) {
++                final boolean isInitial = (listSentAt == null);
++                if (!listForced && !isInitial && oldest > 0 && edge > 0 && oldest < edge) {
 +                    continue;
 +                }
-+                if (oldest > targetDate) {
++                if (isInitial) {
++                    if (!targetIsInitial) {
++                        targetIsInitial = true;
++                        target = list;
++                        targetDate = oldest;
++                    }
++                } else if (!targetIsInitial && oldest > targetDate) {
 +                    targetDate = oldest;
 +                    target = list;
 +                }
 +            }
 +            if (target == null) {
++                if (minCooldownWait != Long.MAX_VALUE) {
++                    feedPostsSchedule(minCooldownWait);
++                } else if (inFlight > 0) {
++                    feedPostsSchedule(FEED_POSTS_MIN_INTERVAL_MS);
++                } else {
++                    feedPostsLastProgress = 0;
++                    AndroidUtilities.cancelRunOnUIThread(feedPostsStallRunnable);
++                    feedPostsStallScheduled = false;
++                    feedPostsNotifyProgress();
++                }
 +                return;
 +            }
 +            final boolean force = feedPostsForce.remove(target.dialogId);
++            feedPostsLastCount.put(target.dialogId, target.messageObjects.size());
++            feedPostsSentAt.put(target.dialogId, now);
 +            if (target.load(force, FEED_POSTS_PAGE)) {
 +                feedPostsLastSent = now;
-+                feedPostsSentAt.put(target.dialogId, now);
 +                feedPostsProgress();
 +                feedPostsStallSchedule();
++            } else {
++                Integer curRetries = feedPostsEmptyRetries.get(target.dialogId);
++                feedPostsEmptyRetries.put(target.dialogId, (curRetries == null ? 0 : curRetries) + 1);
 +            }
 +            feedPostsSchedule(FEED_POSTS_MIN_INTERVAL_MS);
 +        }
@@ -17518,7 +17685,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +            feedPostsStallScheduled = false;
 +            if (feedPostsStalled()) {
 +                feedPostsNotifyProgress();
-+            } else {
++            } else if (isLoading()) {
 +                feedPostsStallSchedule();
 +            }
 +        };
@@ -17558,6 +17725,11 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +            AndroidUtilities.cancelRunOnUIThread(feedPostsStallRunnable);
 +            feedPostsStallScheduled = false;
 +            feedPostsLastProgress = 0;
++            feedPostsWindowLimit = FEED_POSTS_WINDOW_STEP;
++            feedPostsForce.clear();
++            feedPostsSentAt.clear();
++            feedPostsLastCount.clear();
++            feedPostsEmptyRetries.clear();
 +            // Safemode end
 +            for (int i = 0; i < lists.size(); i++) {
 +                lists.get(i).unlink(linkIds.get(i));
@@ -17622,7 +17794,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
          private Context mContext;
          private ArrayList<CharSequence> searchResultNames = new ArrayList<>();
          private SearchAdapterHelper searchAdapterHelper;
-@@ -11426,11 +13912,11 @@
+@@ -11426,11 +14079,11 @@
      public Boolean zoomIn(View mediaZoomInItem, View mediaZoomOutItem) {
          if (photoVideoChangeColumnsAnimation || mediaPages[0] == null) {
              return null;
@@ -17635,7 +17807,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              mediaZoomInItem.setEnabled(false);
              mediaZoomInItem.animate().alpha(0.5f).start();
          }
-@@ -11452,15 +13938,15 @@
+@@ -11452,15 +14105,15 @@
      public Boolean zoomOut() {
          return zoomOut(null, null);
      }
@@ -17653,7 +17825,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              mediaZoomOutItem.setEnabled(false);
              mediaZoomOutItem.animate().alpha(0.5f).start();
          }
-@@ -11481,19 +13967,19 @@
+@@ -11481,19 +14134,19 @@
  
      public boolean canZoomIn() {
          if (mediaPages == null || mediaPages[0] == null) {
@@ -17676,7 +17848,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
  
      @Override
      protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
-@@ -12244,11 +14730,12 @@
+@@ -12244,11 +14897,12 @@
              view.setLayoutParams(lp);
          }
      }
@@ -17690,7 +17862,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
          final ViewGroup.LayoutParams oldLp = page.progressView.getLayoutParams();
          if (oldLp instanceof FrameLayout.LayoutParams) {
              final FrameLayout.LayoutParams o = (FrameLayout.LayoutParams) oldLp;
-@@ -13165,11 +15652,15 @@
+@@ -13165,11 +15819,15 @@
          addZoomOptions(o);
  
          if (DialogObject.isEncryptedDialog(dialog_id) || user != null && user.bot) {
@@ -17707,7 +17879,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              if (chat != null && chat.admin_rights != null && chat.admin_rights.edit_stories) {
                  o.add(R.drawable.msg_archive, getString(R.string.OpenChannelArchiveStories), false, true, () -> {
                      Bundle args = new Bundle();
-@@ -13180,14 +15671,36 @@
+@@ -13180,14 +15838,36 @@
                      profileActivity.presentFragment(fragment);
                  });
              }
@@ -17956,7 +18128,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
  
          public ListAdapter(Context context) {
 --- Telegram-Orig/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java	2026-12-09 18:27:05.978515600 +0300
-+++ Telegram-SafeMode/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java	2026-12-12 18:37:58.225000000 +0300
++++ Telegram-SafeMode/TMessagesProj/src/main/java/org/telegram/ui/DialogsActivity.java	2026-12-13 09:29:53.548000000 +0300
 @@ -354,15 +354,42 @@
      private Bulletin storiesBulletin;
      private float storiesOverscroll;
@@ -18107,7 +18279,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              passcodeItem = menu.addItem(1, R.drawable.outline_header_lock_24);
              passcodeItem.setContentDescription(getString(R.string.AccDescrPasscodeLock));
  
-@@ -3762,10 +3819,46 @@
+@@ -3762,10 +3819,45 @@
                                  }
                              })
                              .addIf(!defaultTab, R.drawable.msg_delete, LocaleController.getString(R.string.FilterDeleteItem), true, () -> {
@@ -18136,6 +18308,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +                                        int fid = dialogFilter != null ? dialogFilter.id : 0;
 +                                        boolean isHidden = org.telegram.messenger.SecretModeController.getInstance(currentAccount).isFeedHidden(fid);
 +
++                                        org.telegram.messenger.SecretModeController.getInstance(currentAccount).setFeedHidden(fid, !isHidden);
 +                                        if (isHidden) {
 +                                            java.util.Set<Long> feedChannels = org.telegram.messenger.SecretModeController.getInstance(currentAccount).getFeedChannels(fid);
 +
@@ -18144,8 +18317,6 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +                                                presentFragment(ProfileActivity.of(org.telegram.messenger.SecretModeController.getFeedIdForFolder(fid)));
 +                                            }
 +                                        }
-+
-+                                        org.telegram.messenger.SecretModeController.getInstance(currentAccount).setFeedHidden(fid, !isHidden);
 +                                        updateFilterTabs(true, false);
 +                                    })
 +                            // Safemode end
@@ -18154,7 +18325,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                              .translate(dp(-12), dp(-4))
                              .show();
  
-@@ -3803,10 +3896,106 @@
+@@ -3803,10 +3895,106 @@
          }
  
          actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
@@ -18261,7 +18432,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                      return;
                  }
                  if (id == -1) {
-@@ -5921,11 +6110,16 @@
+@@ -5921,11 +6109,16 @@
                      }
                  });
          }
@@ -18279,7 +18450,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              return;
          }
  
-@@ -6028,20 +6222,25 @@
+@@ -6028,20 +6221,25 @@
              dialogsHintCell.setText(StarsIntroActivity.replaceStarsWithPlain(formatPluralStringComma("StarsSubscriptionExpiredHintTitle2", (int) (starsNeeded - c.balance.amount <= 0 ? starsNeeded : starsNeeded - c.balance.amount), starsNeededName), .72f), LocaleController.getString(R.string.StarsSubscriptionExpiredHintText));
              dialogsHintCell.setOnCloseListener(v -> {
                  MessagesController.getInstance(currentAccount).removeSuggestion(0, "STARS_SUBSCRIPTION_LOW_BALANCE");
@@ -18310,7 +18481,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              dialogsHintCell.setText(Emoji.replaceWithRestrictedEmoji(AndroidUtilities.replaceSingleTag(
                  users.size() == 1 ?
                      LocaleController.formatString(R.string.BirthdayTodaySingleTitle, UserObject.getForcedFirstName(users.get(0))) :
-@@ -6687,10 +6886,17 @@
+@@ -6687,10 +6885,17 @@
          pinItem = actionMode.addItemWithWidth(pin, R.drawable.msg_pin, dp(48));
          muteItem = actionMode.addItemWithWidth(mute, R.drawable.msg_mute, dp(48));
          archive2Item = actionMode.addItemWithWidth(archive2, R.drawable.msg_archive, dp(48));
@@ -18328,7 +18499,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
          archiveItem = otherItem.addSubItem(archive, R.drawable.msg_archive, LocaleController.getString(R.string.Archive));
          pin2Item = otherItem.addSubItem(pin2, R.drawable.msg_pin, LocaleController.getString(R.string.DialogPin));
          addToFolderItem = otherItem.addSubItem(add_to_folder, R.drawable.msg_addfolder, LocaleController.getString(R.string.FilterAddTo));
-@@ -6727,11 +6933,21 @@
+@@ -6727,11 +6932,21 @@
              if (filterTabsView == null) {
                  return;
              }
@@ -18351,7 +18522,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  index = i;
                  break;
              }
-@@ -6746,10 +6962,29 @@
+@@ -6746,10 +6961,29 @@
          } else {
              filterTabsView.selectLastTab();
          }
@@ -18381,7 +18552,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              viewPages[a].listView.stopScroll();
          }
          int a = animated && viewPages.length > 1 ? 1 : 0;
-@@ -6803,34 +7038,113 @@
+@@ -6803,34 +7037,113 @@
          }
          if (filterOptions != null) {
              filterOptions.dismiss();
@@ -18499,7 +18670,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  if (stableId >= 0) {
                      if (selectWithStableId) {
                          if (!filterTabsView.selectTabWithStableId(stableId)) {
-@@ -6846,24 +7160,68 @@
+@@ -6846,24 +7159,68 @@
                          updateCurrentTab = true;
                          viewPages[0].selectedType = id;
                      }
@@ -18570,7 +18741,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  showDoneItem(false);
  
                  maybeStartTracking = false;
-@@ -7008,10 +7366,46 @@
+@@ -7008,10 +7365,46 @@
      }
  
      @Override
@@ -18617,7 +18788,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              dialogStoriesCell.onResume();
          }
          if (rightSlidingDialogContainer != null) {
-@@ -7907,10 +8301,26 @@
+@@ -7907,10 +8300,29 @@
                      args.putInt("folderId", dialogFolder.folder.id);
                      presentFragment(new DialogsActivity(args));
                      return;
@@ -18632,8 +18803,11 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +                    int folderIdOfFeed = org.telegram.messenger.SecretModeController.getFolderIdFromFeedId(dialogId);
 +                    if (smc.isFeedAllowed() && smc.isFeedAllowed(folderIdOfFeed) && (smc.isSecretModeActive || !smc.isFeedHidden(folderIdOfFeed))) {
 +                        Bundle feedArgs = new Bundle();
-+                        feedArgs.putLong("user_id", dialogId);
-+                        feedArgs.putInt("dialog_folder_id", folderIdOfFeed);
++                        feedArgs.putLong("chat_id", -dialogId);
++                        feedArgs.putInt("dialog_folder_id", folderId);
++                        if (folderIdOfFeed != 0) {
++                            feedArgs.putInt("dialog_filter_id", folderIdOfFeed);
++                        }
 +                        ChatActivity chatActivity = new ChatActivity(feedArgs);
 +                        presentFragment(chatActivity);
 +                    }
@@ -18644,7 +18818,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                      return;
                  }
              } else if (object instanceof TLRPC.TL_recentMeUrlChat) {
-@@ -8296,10 +8706,20 @@
+@@ -8296,10 +8708,20 @@
              return false;
          }
          if (adapter.getItemViewType(position) == DialogsAdapter.VIEW_TYPE_FORWARD_TO_STORIES_CELL) {
@@ -18665,7 +18839,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              DialogCell cell = (DialogCell) view;
              if (cell.isPointInsideAvatar(x, y)) {
                  return showChatPreview(cell);
-@@ -8542,17 +8962,21 @@
+@@ -8542,17 +8964,21 @@
              LinearLayout linearLayout = new LinearLayout(getParentActivity());
              linearLayout.setOrientation(LinearLayout.VERTICAL);
              scrollView.addView(linearLayout);
@@ -18687,7 +18861,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  if (!contains) {
                      int currentCount = folder.alwaysShow.size();
                      if (currentCount + alwaysShow.size() > 100) {
-@@ -8560,10 +8984,13 @@
+@@ -8560,10 +8986,13 @@
                      }
                  }
                  ActionBarMenuSubItem folderItem = lastItem = new ActionBarMenuSubItem(getParentActivity(), 2, !backButtonAtTop && linearLayout.getChildCount() == 0, false, null);
@@ -18701,7 +18875,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  folderItem.setEmojiCacheType(folder.title_noanimate ? AnimatedEmojiDrawable.CACHE_TYPE_NOANIMATE_FOLDER : AnimatedEmojiDrawable.CACHE_TYPE_MESSAGES);
                  folderItem.setTextAndIcon(title, 0, new FolderDrawable(getContext(), R.drawable.msg_folders, folder.color));
                  folderItem.getTextView().setEmojiColor(getThemedColor(Theme.key_featuredStickers_addButton));
-@@ -9951,11 +10378,11 @@
+@@ -9951,11 +10380,11 @@
                  canReadCount++;
              }
  
@@ -18714,7 +18888,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              if (dialog.community_id != 0) {
                  communitiesCount++;
              }
-@@ -10269,12 +10696,45 @@
+@@ -10269,12 +10698,45 @@
                  backDrawable.setRotation(1, true);
              }
          }
@@ -18761,7 +18935,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              if (actionBar != null) {
                  actionBar.closeSearchField();
              }
-@@ -10389,28 +10849,54 @@
+@@ -10389,28 +10851,54 @@
      private void updateProxyButton(boolean animated, boolean force) {
          if (proxyDrawable == null || doneItem != null && doneItem.getVisibility() == View.VISIBLE) {
              return;
@@ -18827,7 +19001,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
      private AnimatorSet doneItemAnimator;
  
      private void showDoneItem(boolean show) {
-@@ -10700,10 +11186,13 @@
+@@ -10700,10 +11188,13 @@
              if (filterTabsView != null && filterTabsView.getVisibility() == View.VISIBLE) {
                  filterTabsView.checkTabsCounter();
              }
@@ -18841,7 +19015,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              // a forum's unread state comes from its topics: lists hiding read dialogs may change once they load
              if (viewPages != null) {
                  for (ViewPage page : viewPages) {
-@@ -10753,12 +11242,55 @@
+@@ -10753,12 +11244,55 @@
              }
          } else if (id == NotificationCenter.closeSearchByActiveAction) {
              if (actionBar != null) {
@@ -18897,7 +19071,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              updateVisibleRows(mask);
              if (filterTabsView != null && filterTabsView.getVisibility() == View.VISIBLE && (mask & MessagesController.UPDATE_MASK_READ_DIALOG_MESSAGE) != 0) {
                  filterTabsView.checkTabsCounter();
-@@ -13700,12 +14232,25 @@
+@@ -13700,12 +14234,25 @@
              final SharedPreferences preferences = ApplicationLoader.applicationContext
                      .getSharedPreferences("mainconfig", Activity.MODE_PRIVATE);
  
@@ -18925,7 +19099,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  io.addGap();
                  io.add(proxyMenuSubItem);
              }
-@@ -13999,16 +14544,36 @@
+@@ -13999,16 +14546,36 @@
      }
  
      private void checkUi_menuItems() {
@@ -18962,7 +19136,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              return;
          }
  
-@@ -14358,10 +14923,43 @@
+@@ -14358,10 +14925,43 @@
          o.show();
  
          return true;
@@ -20608,7 +20782,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
              boolean applyCrop;
              float scaleToFitX = 1.0f;
 --- Telegram-Orig/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java	2026-12-09 18:27:06.039261100 +0300
-+++ Telegram-SafeMode/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java	2026-12-12 18:46:18.283000000 +0300
++++ Telegram-SafeMode/TMessagesProj/src/main/java/org/telegram/ui/ProfileActivity.java	2026-12-13 09:30:21.922000000 +0300
 @@ -728,10 +728,11 @@
      private int membersStartRow;
      private int membersEndRow;
@@ -20795,7 +20969,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
  
      private void updateAutoDeleteItem() {
          if (autoDeleteItem == null || autoDeletePopupWrapper == null) {
-@@ -10425,13 +10469,47 @@
+@@ -10425,13 +10469,46 @@
          if (userInfo != null) {
              resumeDelayedFragmentAnimation();
          }
@@ -20814,8 +20988,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +                        || smcProfile.isFeedOnlyInSecret()
 +                        || (folderId != 0 && smcProfile.isFolderHidden(folderId))
 +                        || !smcProfile.isFeedAllowed()
-+                        || !smcProfile.isFeedAllowed(folderId)
-+                        || smcProfile.getFeedMediaChannels(folderId).isEmpty();
++                        || !smcProfile.isFeedAllowed(folderId);
 +            } else {
 +                shouldClose = smcProfile.isDialogHidden(pDid) || (userId != 0 && smcProfile.isDialogHidden(userId));
 +            }
@@ -20843,7 +21016,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
          }
          invalidateIsInLandscapeMode();
          if (listAdapter != null) {
-@@ -11626,10 +11704,15 @@
+@@ -11626,10 +11703,15 @@
              }
              if (!hasMedia) {
                  hasMedia = sharedMediaPreloader.hasPreviews;
@@ -20859,7 +21032,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
          }
          if (!hasMedia && userInfo != null && userInfo.bot_info != null) {
              hasMedia = userInfo.bot_info.has_preview_medias;
-@@ -11744,14 +11827,17 @@
+@@ -11744,14 +11826,17 @@
                      unofficialSecurityRiskRow = rowCount++;
                      unofficialSecurityRiskDividerRow = rowCount++;
                  }
@@ -20881,7 +21054,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  infoStartRow = rowCount;
                  if (!isBot && (hasPhone || !hasInfo)) {
                      phoneRow = rowCount++;
-@@ -11784,12 +11870,15 @@
+@@ -11784,12 +11869,15 @@
                  }
                  infoEndRow = rowCount - 1;
                  infoSectionRow = rowCount++;
@@ -20899,7 +21072,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  if (isBot && userInfo != null && userInfo.starref_program != null && (userInfo.starref_program.flags & 2) == 0 && getMessagesController().config.starrefConnectAllowed.get()) {
                      affiliateRow = rowCount++;
                      infoAffiliateRow = rowCount++;
-@@ -11942,16 +12031,23 @@
+@@ -11942,16 +12030,23 @@
              if (rowCount > 0) {
                  infoSectionRow = rowCount++;
              }
@@ -20926,7 +21099,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                      }
                      subscribersRow = rowCount++;
                      if (chatInfo != null && chatInfo.requests_pending > 0) {
-@@ -12620,11 +12716,16 @@
+@@ -12620,11 +12715,16 @@
              }
  
              CharSequence statusString;
@@ -20944,7 +21117,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                          statusString = profileStatusString = LocaleController.getString(R.string.Loading).toLowerCase();
                      } else {
                          if (ChatObject.isPublic(chat)) {
-@@ -12711,10 +12812,31 @@
+@@ -12711,10 +12811,31 @@
                  CharSequence title = null;
                  if (isTopic) {
                      title = topic == null ? "" : topic.title;
@@ -20976,7 +21149,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                  }
                  if (title != null) {
                      try {
-@@ -13184,11 +13306,11 @@
+@@ -13184,11 +13305,11 @@
                          if (!chat.left && !chat.kicked && !isTopic) {
                              otherItem.addSubItem(leave_group, R.drawable.msg_leave, getString(R.string.LeaveMega));
                              leaveAction = true;
@@ -20989,7 +21162,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
                          shareAction = !chat.creator;
                      }
                      if (!BuildVars.IS_BILLING_UNAVAILABLE && !getMessagesController().premiumPurchaseBlocked()) {
-@@ -17983,6 +18105,11 @@
+@@ -17983,6 +18104,11 @@
          keys.add(Theme.key_profile_status);
          keys.add(Theme.key_profile_title);
          keys.add(Theme.key_chat_lockIcon);
@@ -25024,8 +25197,8 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +}
 \ No newline at end of file
 --- Telegram-Orig/TMessagesProj/src/main/java/org/telegram/messenger/SecretModeController.java	1970-01-01 03:00:00.000000000 +0300
-+++ Telegram-SafeMode/TMessagesProj/src/main/java/org/telegram/messenger/SecretModeController.java	2026-12-12 18:14:57.535000000 +0300
-@@ -0,0 +1,1487 @@
++++ Telegram-SafeMode/TMessagesProj/src/main/java/org/telegram/messenger/SecretModeController.java	2026-12-13 09:32:26.780000000 +0300
+@@ -0,0 +1,1485 @@
 +package org.telegram.messenger;
 +
 +import android.content.Context;
@@ -25886,8 +26059,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +                        || smc.isFeedOnlyInSecret()
 +                        || (folderId != 0 && smc.isFolderHidden(folderId))
 +                        || !smc.isFeedAllowed()
-+                        || !smc.isFeedAllowed(folderId)
-+                        || smc.getFeedMediaChannels(folderId).isEmpty();
++                        || !smc.isFeedAllowed(folderId);
 +            }
 +            if (smc.isDialogHidden(did)) {
 +                return true;
@@ -25918,8 +26090,7 @@ Binary files Telegram-Orig/TMessagesProj/jni/x86_64/libtgwsproxy.so and Telegram
 +                        || smc.isFeedOnlyInSecret()
 +                        || (folderId != 0 && smc.isFolderHidden(folderId))
 +                        || !smc.isFeedAllowed()
-+                        || !smc.isFeedAllowed(folderId)
-+                        || smc.getFeedMediaChannels(folderId).isEmpty();
++                        || !smc.isFeedAllowed(folderId);
 +            }
 +            if (smc.isDialogHidden(did)) {
 +                return true;
